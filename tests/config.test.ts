@@ -79,14 +79,16 @@ test("process.env, process.argv and --config stay out of src except bin.ts and c
   }
 });
 
-// Per-file allowlist for legitimate constants (e.g. Earth radius in prelude.ts).
-// runtime/quickjs.ts: 1024 for MB/KB-to-bytes unit conversion, not a tunable.
-const numericAllowlist = new Set(["prelude.ts", "runtime/quickjs.ts"]);
+// Per-file allowlist of exact literal values that are constants, not tunables.
+const numericAllowlist: Record<string, number[]> = {
+  "prelude.ts": [6371, 180, 90], // Earth radius km, degree bounds
+  "runtime/quickjs.ts": [1024], // MB/KB to bytes
+};
 
 test("no numeric literal of 10 or more in src outside config.ts and sources/", () => {
   for (const f of files(src)) {
     const rel = relative(src, f);
-    if (rel === "config.ts" || rel.startsWith("sources/") || numericAllowlist.has(rel)) continue;
+    if (rel === "config.ts" || rel.startsWith("sources/")) continue;
     const code = readFileSync(f, "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "")
@@ -94,7 +96,8 @@ test("no numeric literal of 10 or more in src outside config.ts and sources/", (
     expect(
       code
         .match(/(?<![\w.])\d[\d_]*(\.\d+)?(?![\w.])/g)
-        ?.filter((n) => Number(n.replace(/_/g, "")) >= 10) ?? [],
+        ?.map((n) => Number(n.replace(/_/g, "")))
+        .filter((n) => n >= 10 && !numericAllowlist[rel]?.includes(n)) ?? [],
       rel,
     ).toEqual([]);
   }
