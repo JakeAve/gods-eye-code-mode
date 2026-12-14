@@ -7,48 +7,71 @@ const rateLimit = z.strictObject({
   perMs: z.number().int().positive(),
 });
 
-const limits = z.strictObject({
-  wallClockMs: z.number().int().min(1_000).max(300_000).default(60_000),
-  memoryMb: z.number().int().min(8).max(1024).default(128),
-  stackKb: z.number().int().min(16).max(1024).default(64),
-  logBytes: z
-    .number()
-    .int()
-    .positive()
-    .default(64 * 1024),
-  bridgeCalls: z.number().int().positive().default(200),
-  concurrentFetches: z.number().int().positive().default(8),
-  responseBytes: z
-    .number()
-    .int()
-    .positive()
-    .default(5 * 1024 * 1024),
-  images: z.number().int().nonnegative().default(6),
-  imageBytes: z
-    .number()
-    .int()
-    .nonnegative()
-    .default(600 * 1024),
-  valueBytes: z
-    .number()
-    .int()
-    .positive()
-    .default(100 * 1024),
-  redirects: z.number().int().nonnegative().default(3),
-});
+// Node's setTimeout overflows past 2^31-1 ms; nothing here needs more than the wall-clock cap.
+const timeoutMs = z.number().int().positive().max(300_000);
+
+const limits = z
+  .strictObject({
+    wallClockMs: z.number().int().min(1_000).max(300_000).default(60_000),
+    // Time inside synchronous guest code; a busy loop holds the shared Node thread.
+    cpuMs: z.number().int().min(1_000).max(300_000).default(5_000),
+    memoryMb: z.number().int().min(8).max(1024).default(128),
+    stackKb: z.number().int().min(16).max(1024).default(64),
+    logBytes: z
+      .number()
+      .int()
+      .positive()
+      .default(64 * 1024),
+    bridgeCalls: z.number().int().positive().default(200),
+    concurrentFetches: z.number().int().positive().default(8),
+    responseBytes: z
+      .number()
+      .int()
+      .positive()
+      .default(5 * 1024 * 1024),
+    images: z.number().int().nonnegative().default(6),
+    imageBytes: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(600 * 1024),
+    valueBytes: z
+      .number()
+      .int()
+      .positive()
+      .default(100 * 1024),
+    redirects: z.number().int().nonnegative().default(3),
+    // Serialized length of all cached results.
+    cacheBytes: z
+      .number()
+      .int()
+      .positive()
+      .default(32 * 1024 * 1024),
+    // Cap on each bridge log line and each error message sent to the sandbox.
+    errorBytes: z
+      .number()
+      .int()
+      .min(64)
+      .max(64 * 1024)
+      .default(1024),
+  })
+  .refine((l) => l.cpuMs <= l.wallClockMs, {
+    message: "cpuMs must not exceed wallClockMs",
+    path: ["cpuMs"],
+  });
 
 export const configSchema = z.strictObject({
   runtime: z.literal("quickjs").default("quickjs"),
   // Generic on purpose: no project name or URL leaves the machine.
   userAgent: z.string().min(1).default("Mozilla/5.0 (compatible; data-client)"),
-  opTimeoutMs: z.number().int().positive().default(20_000),
+  opTimeoutMs: timeoutMs.default(20_000),
   cacheTtlMs: z.number().int().nonnegative().default(60_000),
   limits: limits.prefault({}),
   sources: z
     .record(
       z.string(),
       z.strictObject({
-        timeoutMs: z.number().int().positive().optional(),
+        timeoutMs: timeoutMs.optional(),
         cacheTtlMs: z.number().int().nonnegative().optional(),
         rateLimit: rateLimit.optional(),
       }),

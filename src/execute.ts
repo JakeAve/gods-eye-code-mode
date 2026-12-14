@@ -51,6 +51,7 @@ export async function execute(
     const r = await deps.runtime.run(js, {
       bridge: run.bridge,
       timeoutMs: limits.wallClockMs,
+      cpuMs: limits.cpuMs,
       memoryMb: limits.memoryMb,
       stackKb: limits.stackKb,
       logBytes: limits.logBytes,

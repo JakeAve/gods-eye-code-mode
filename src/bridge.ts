@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import { type Config, resolveSource } from "./config.ts";
 import type { Bridge } from "./runtime/types.ts";
 import type { BridgeResult, OpContext, RateLimit, Source } from "./sources/types.ts";
@@ -27,9 +26,12 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", onAbort, { once: true });
   });
 
-/** Security rule, not config: args never carry a URL. */
+/** Security rule, not config: args never carry a URL (or a scheme, or a backslash). */
 function hasUrl(v: unknown): boolean {
-  if (typeof v === "string") return v.includes("://") || v.startsWith("//");
+  if (typeof v === "string")
+    return (
+      v.includes("://") || v.startsWith("//") || v.includes("\\") || /^[a-z][a-z0-9+.-]*:/i.test(v)
+    );
   if (v && typeof v === "object") return Object.entries(v).some(([k, x]) => hasUrl(k) || hasUrl(x));
   return false;
 }
@@ -67,9 +69,32 @@ export function createHost(deps: {
       text = text.replaceAll(s, MARKER);
     return text;
   };
+  // Guest-controlled text: redact first (a cut could split a key), then one line, capped.
+  const clip = (text: string) =>
+    redact(text)
+      .replace(/[\r\n\u2028\u2029]/g, " ")
+      .slice(0, limits.errorBytes);
 
-  // ponytail: no size cap; expired entries are swept on write. Add an entry cap if memory matters.
-  const cache = new Map<string, { expires: number; result: BridgeResult }>();
+  // Bounded by limits.cacheBytes (serialized length); oldest first out (Map insertion order).
+  const cache = new Map<string, { expires: number; size: number; result: BridgeResult }>();
+  let cacheUsed = 0;
+  const uncache = (k: string) => {
+    cacheUsed -= cache.get(k)?.size ?? 0;
+    cache.delete(k);
+  };
+  function cachePut(k: string, expires: number, result: BridgeResult) {
+    const size = JSON.stringify(result).length;
+    uncache(k);
+    if (size > limits.cacheBytes) return;
+    const now = Date.now();
+    for (const [key, v] of cache) if (v.expires <= now) uncache(key);
+    for (const key of cache.keys()) {
+      if (cacheUsed + size <= limits.cacheBytes) break;
+      uncache(key);
+    }
+    cache.set(k, { expires, size, result });
+    cacheUsed += size;
+  }
   const images = new Map<string, { data: Uint8Array; mimeType: string }>();
 
   async function takeToken(b: { tokens: number; t: number }, rl: RateLimit, signal: AbortSignal) {
@@ -176,7 +201,11 @@ export function createHost(deps: {
       const op = source.ops[c.op];
       if (hasUrl(c.args)) throw new Error("URL-shaped args are not allowed");
       const parsed = op.args.safeParse(c.args);
-      if (!parsed.success) throw new Error(`invalid args: ${z.prettifyError(parsed.error)}`);
+      // Issue codes and paths only: never echo received key names or values.
+      if (!parsed.success)
+        throw new Error(
+          `invalid args: ${parsed.error.issues.map((i) => `${i.code} at ${i.path.map(String).join(".") || "(root)"}`).join("; ")}`,
+        );
       const key = keyOf(source);
       if (source.keyEnv && !key) throw new Error(`not configured: ${source.keyEnv}`);
       if (signal.aborted) throw new Error("aborted");
@@ -230,11 +259,8 @@ export function createHost(deps: {
         if (out === "timeout")
           return { result: { ...base, features: [], timedOut: true }, hit: false };
         const result: BridgeResult = { ...base, features: out };
-        if (!usedImage && entry.cacheTtlMs > 0) {
-          const now = Date.now();
-          for (const [k, v] of cache) if (v.expires <= now) cache.delete(k);
-          cache.set(cacheKey, { expires: now + entry.cacheTtlMs, result });
-        }
+        if (!usedImage && entry.cacheTtlMs > 0)
+          cachePut(cacheKey, Date.now() + entry.cacheTtlMs, result);
         return { result, hit: false };
       } finally {
         settled = true;
@@ -256,7 +282,7 @@ export function createHost(deps: {
         // Redact the serialized result so no form of a key ever enters the sandbox.
         return JSON.parse(redact(JSON.stringify(r.result))) as BridgeResult;
       } catch (e) {
-        const message = redact(e instanceof Error ? e.message : String(e));
+        const message = clip(e instanceof Error ? e.message : String(e));
         outcome = `error: ${message}`;
         // Only the redacted message crosses: no cause, no host stack.
         const err = new Error(message);
@@ -264,7 +290,7 @@ export function createHost(deps: {
         throw err;
       } finally {
         log(
-          redact(
+          clip(
             `${runId} ${String(c?.source)}.${String(c?.op)} ${Date.now() - started}ms cache=${hit ? "hit" : "miss"} ${outcome}`,
           ),
         );

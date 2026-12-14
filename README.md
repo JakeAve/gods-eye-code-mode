@@ -1,6 +1,6 @@
 # gods-eye-code-mode
 
-Code mode for the free APIs listed in `free-apis.md` (from gods-eye).
+Code mode for the free APIs listed in `free-apis.md` (from gods-eye). Requires Node ≥ 24.
 
 ## MCP client config
 
@@ -22,4 +22,4 @@ Build first (`npm run build`), then point the client at the built bin:
 }
 ```
 
-`--config` is optional (see `config.schema.json`). The wall-clock limit is soft against long-running native built-ins: a run that finishes late returns `ok: false`, but cannot be interrupted mid-call.
+`--config` is optional (see `config.schema.json`). CPU-bound script code is cut at `limits.cpuMs` (time spent in synchronous script code, default 5 s), so a busy loop cannot hold the server for the whole wall clock. Both limits are soft against long-running native built-ins: a single long built-in call cannot be interrupted mid-call, though a run that finishes late still returns `ok: false`.

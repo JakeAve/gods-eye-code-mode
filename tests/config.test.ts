@@ -40,6 +40,10 @@ test("out-of-bounds and unknown keys are rejected", () => {
     { limits: { stackKb: 2048 } },
     { limits: { wallClockMs: 0 } },
     { limits: { wallClockMs: 301_000 } },
+    { limits: { cpuMs: 61_000 } },
+    { limits: { wallClockMs: 2_000, cpuMs: 3_000 } },
+    { opTimeoutMs: 2 ** 31 },
+    { sources: { s: { timeoutMs: 2 ** 31 } } },
     { nope: 1 },
     { limits: { nope: 1 } },
   ]) {

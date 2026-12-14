@@ -16,7 +16,7 @@
       "default": 20000,
       "type": "integer",
       "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 300000
     },
     "cacheTtlMs": {
       "default": 60000,
@@ -29,6 +29,12 @@
       "properties": {
         "wallClockMs": {
           "default": 60000,
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 300000
+        },
+        "cpuMs": {
+          "default": 5000,
           "type": "integer",
           "minimum": 1000,
           "maximum": 300000
@@ -92,10 +98,23 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "cacheBytes": {
+          "default": 33554432,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "errorBytes": {
+          "default": 1024,
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 65536
         }
       },
       "required": [
         "wallClockMs",
+        "cpuMs",
         "memoryMb",
         "stackKb",
         "logBytes",
@@ -105,7 +124,9 @@
         "images",
         "imageBytes",
         "valueBytes",
-        "redirects"
+        "redirects",
+        "cacheBytes",
+        "errorBytes"
       ],
       "additionalProperties": false
     },
@@ -121,7 +142,7 @@
           "timeoutMs": {
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 300000
           },
           "cacheTtlMs": {
             "type": "integer",

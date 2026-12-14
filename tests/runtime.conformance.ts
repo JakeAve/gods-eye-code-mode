@@ -34,6 +34,7 @@ export function runConformance(name: string, make: () => Runtime): void {
     runtime.run(wrapScript(code), {
       bridge,
       timeoutMs: 2000,
+      cpuMs: 2000,
       memoryMb: 32,
       stackKb: 64,
       logBytes: 1024,
@@ -79,9 +80,13 @@ export function runConformance(name: string, make: () => Runtime): void {
       const { logs } = await run("for (let i = 0; i < 50; i++) console.log('0123456789')", {
         logBytes: 64,
       });
-      expect(logs.length).toBe(7);
+      // Each line costs its bytes plus one.
+      expect(logs.length).toBe(6);
       expect(logs.slice(0, -1).every((l) => l === "0123456789")).toBe(true);
       expect(logs.at(-1)).toMatch(/truncated/);
+      const empty = await run("for (let i = 0; i < 1e4; i++) console.log('')", { logBytes: 64 });
+      expect(empty.logs.length).toBe(65);
+      expect(empty.logs.at(-1)).toMatch(/truncated/);
     });
 
     test("Promise.all of 5 bridge calls runs them in parallel", async () => {
@@ -120,12 +125,22 @@ export function runConformance(name: string, make: () => Runtime): void {
       await stillWorks();
     });
 
+    test("a busy loop ends near cpuMs, not timeoutMs", async () => {
+      const started = Date.now();
+      const r = await run("while (true) {}", { timeoutMs: 10_000, cpuMs: 200 });
+      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/CPU budget exceeded/) });
+      expect(Date.now() - started).toBeLessThan(2000);
+      await stillWorks();
+    });
+
     test("a hostile run does not stop an overlapping one", async () => {
+      // Same wall clock for both: only the CPU budget can save the good run.
+      const o = { timeoutMs: 1000, cpuMs: 200 };
       const [bad, good] = await Promise.all([
-        run("await fake.wait(); while (true) {}", { timeoutMs: 300 }),
-        run("await fake.wait(); await fake.wait(); return 7", { timeoutMs: 10_000 }),
+        run("await fake.wait(); while (true) {}", o),
+        run("await fake.wait(); await fake.wait(); return 7", o),
       ]);
-      expect(bad.ok).toBe(false);
+      expect(bad).toMatchObject({ ok: false, error: expect.stringMatching(/CPU budget/) });
       expect(good).toMatchObject({ ok: true, value: 7 });
     });
 

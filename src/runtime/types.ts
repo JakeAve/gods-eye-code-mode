@@ -22,6 +22,8 @@ export interface Runtime {
     o: {
       bridge: Bridge;
       timeoutMs: number;
+      /** Budget for time spent in synchronous guest code (eval and job slices). */
+      cpuMs: number;
       memoryMb: number;
       stackKb: number;
       logBytes: number;

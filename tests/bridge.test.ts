@@ -191,9 +191,35 @@ describe("validation", () => {
     await expect(call("fake", "get", { path: "https://evil.test/x" })).rejects.toThrow(
       "URL-shaped",
     );
-    await expect(call("fake", "get", { path: "//evil.test/x" })).rejects.toThrow("URL-shaped");
+    for (const path of [
+      "//evil.test/x",
+      "http:evil.test/x",
+      "HTTPS:evil.test",
+      "/\\evil.test/x",
+      "\\\\evil.test/x",
+      "a\\b",
+    ])
+      await expect(call("fake", "get", { path }), path).rejects.toThrow("URL-shaped");
     await expect(call("fake", "get", { path: "x", extra: 1 })).rejects.toThrow("invalid args");
     expect(fetched).toHaveLength(0);
+  });
+
+  test("invalid args report codes and paths only, one capped line", async () => {
+    const { call, logs, config } = setup();
+    const big = "k".repeat(1 << 20);
+    const e1 = await call("fake", "get", { path: "x", [big]: 1 }).catch((e: Error) => e);
+    expect((e1 as Error).message).toBe("invalid args: unrecognized_keys at (root)");
+    const e2 = await call("fake", "get", { path: 1, "a\nFORGED line": 1 }).catch((e: Error) => e);
+    expect((e2 as Error).message).not.toMatch(/FORGED|\n/);
+    expect((e2 as Error).message).toContain("invalid_type at path");
+    await expect(call(`x\nFORGED ${big}`, "get")).rejects.toThrow("unknown source");
+    const e3 = await call(`x\nFORGED ${big}`, "get").catch((e: Error) => e);
+    expect((e3 as Error).message.length).toBeLessThanOrEqual(config.limits.errorBytes);
+    expect((e3 as Error).message).not.toContain("\n");
+    for (const l of logs) {
+      expect(l.length).toBeLessThanOrEqual(config.limits.errorBytes);
+      expect(l).not.toContain("\n");
+    }
   });
 
   test("a looser rate-limit override makes createHost throw", () => {
@@ -264,6 +290,24 @@ describe("cache, rate limit, timeout", () => {
     vi.advanceTimersByTime(config.cacheTtlMs);
     await call("fake", "get", { path: "x" });
     expect(fetched).toHaveLength(2);
+  });
+
+  test("cache evicts oldest past cacheBytes and never holds an oversize result", async () => {
+    const { call, fetched } = setup({
+      // Each "get" result serializes to roughly 100 bytes plus its body.
+      respond: (u) => new Response("x".repeat(u.pathname === "/big" ? 2000 : 300)),
+      config: { limits: { cacheBytes: 1000 } },
+    });
+    for (const path of ["a", "b", "c"]) await call("fake", "get", { path });
+    expect(fetched).toHaveLength(3);
+    await call("fake", "get", { path: "c" });
+    await call("fake", "get", { path: "b" });
+    expect(fetched).toHaveLength(3);
+    await call("fake", "get", { path: "a" });
+    expect(fetched).toHaveLength(4);
+    await call("fake", "get", { path: "big" });
+    await call("fake", "get", { path: "big" });
+    expect(fetched).toHaveLength(6);
   });
 
   test("errors are not cached", async () => {

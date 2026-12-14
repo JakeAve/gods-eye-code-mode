@@ -10,6 +10,7 @@ const prelude = buildPrelude([{ id: "fake", ops: {} }]);
 const opts = {
   bridge: async () => null,
   timeoutMs: 2000,
+  cpuMs: 2000,
   memoryMb: 32,
   stackKb: 64,
   logBytes: 1024,

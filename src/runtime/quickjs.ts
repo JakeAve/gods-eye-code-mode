@@ -23,9 +23,9 @@ export function createQuickjsRuntime(): Runtime {
 }
 
 async function runOnce(js: string, o: Parameters<Runtime["run"]>[1]): Promise<RunResult> {
-  const deadline = Date.now() + o.timeoutMs;
   // One WASM module per run: a host-side failure in this run cannot touch another.
   const vm = await newQuickJSWASMModule(RELEASE_SYNC);
+  const deadline = Date.now() + o.timeoutMs;
   return new Promise<RunResult>((resolve) => {
     const rt = vm.newRuntime();
     const ctx = rt.newContext();
@@ -35,6 +35,12 @@ async function runOnce(js: string, o: Parameters<Runtime["run"]>[1]): Promise<Ru
     let logUsed = 0;
     let logCut = false;
     let timedOut = false;
+    // Time spent in synchronous guest slices (every `guard` call); the shared
+    // Node thread is blocked for exactly this long.
+    let cpuUsed = 0;
+    let sliceStart = 0;
+    let cpuOut = false;
+    const overCpu = () => (cpuOut ||= cpuUsed + Date.now() - sliceStart > o.cpuMs);
     let done = false;
     let stringify: QuickJSHandle | undefined;
     let result: QuickJSHandle | undefined;
@@ -61,7 +67,11 @@ async function runOnce(js: string, o: Parameters<Runtime["run"]>[1]): Promise<Ru
       if (logCut) logs.push(`[logs truncated at ${o.logBytes} bytes]`);
       resolve({ ...out, logs, imageRefs: [] });
     };
-    const fail = (error: string) => finish({ ok: false, error: timedOut ? timeoutError() : error });
+    const fail = (error: string) =>
+      finish({
+        ok: false,
+        error: timedOut ? timeoutError() : cpuOut ? `CPU budget exceeded (${o.cpuMs} ms)` : error,
+      });
 
     // A thrown guest value as text: name, message and the top frames (which carry
     // `script.ts:<line>`), never the whole stack.
@@ -101,34 +111,42 @@ async function runOnce(js: string, o: Parameters<Runtime["run"]>[1]): Promise<Ru
       // A native builtin (e.g. indexOf over a huge sparse array) never polls the
       // interrupt handler, so a late finisher is still a timeout.
       if (Date.now() > deadline) timedOut = true;
-      if (timedOut) return fail(timeoutError());
+      if (timedOut || overCpu()) return fail("");
       finish({ ok: true, value: text === undefined ? undefined : JSON.parse(text) });
     };
     const guard = (fn: () => void) => {
       if (done) return;
+      sliceStart = Date.now();
       try {
         fn();
       } catch (e) {
         fail(`sandbox error: ${message(e)}`);
+      } finally {
+        cpuUsed += Date.now() - sliceStart;
       }
     };
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      fail(timeoutError());
-    }, deadline - Date.now());
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        fail(timeoutError());
+      },
+      Math.max(0, deadline - Date.now()),
+    );
 
     guard(() => {
       rt.setMemoryLimit(o.memoryMb * 1024 * 1024);
       rt.setMaxStackSize(o.stackKb * 1024);
-      // Stays tripped once past the deadline; covers sync loops the timer cannot.
-      rt.setInterruptHandler(() => timedOut || (timedOut = Date.now() > deadline));
+      // Stays tripped once past the deadline or the CPU budget; only polled inside
+      // a guard slice, so sliceStart is current.
+      rt.setInterruptHandler(() => timedOut || (timedOut = Date.now() > deadline) || overCpu());
 
       ctx
         .newFunction("__log", (h) => {
           if (ctx.typeof(h) !== "string") return;
           const line = ctx.getString(h);
-          const bytes = Buffer.byteLength(line);
+          // +1 per line, so empty lines still count.
+          const bytes = Buffer.byteLength(line) + 1;
           if (logCut || logUsed + bytes > o.logBytes) logCut = true;
           else {
             logUsed += bytes;
