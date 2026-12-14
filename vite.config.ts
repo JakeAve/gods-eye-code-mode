@@ -11,10 +11,9 @@ export default defineConfig({
       // https://tsdown.dev/options/dependencies#deps-resolvedepsubpath
       resolveDepSubpath: true,
     },
-    dts: {
-      generator: "tsrs",
-    },
-    exports: true,
+    entry: "src/bin.ts",
+    dts: false,
+    exports: false,
   },
   lint: {
     options: {
