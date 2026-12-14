@@ -1,0 +1,291 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { type Config, resolveSource } from "./config.ts";
+import type { Bridge } from "./runtime/types.ts";
+import type { BridgeResult, OpContext, RateLimit, Source } from "./sources/types.ts";
+
+export interface Host {
+  forRun(runId: string): { bridge: Bridge; imageRefs(): string[]; release(): void };
+  redact(text: string): string;
+  takeImage(ref: string): { data: Uint8Array; mimeType: string } | undefined;
+  configured(source: Source): boolean;
+}
+
+const MARKER = "[REDACTED]";
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("aborted"));
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(new Error("aborted"));
+    };
+    const t = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+
+/** Security rule, not config: args never carry a URL. */
+function hasUrl(v: unknown): boolean {
+  if (typeof v === "string") return v.includes("://") || v.startsWith("//");
+  if (v && typeof v === "object") return Object.entries(v).some(([k, x]) => hasUrl(k) || hasUrl(x));
+  return false;
+}
+
+export function createHost(deps: {
+  config: Config;
+  sources: Source[];
+  env: Record<string, string | undefined>;
+  fetch?: typeof fetch;
+  log: (line: string) => void;
+}): Host {
+  const { config, env, log } = deps;
+  const { limits } = config;
+  const doFetch = deps.fetch ?? fetch;
+  // Resolve up front so a bad override fails at startup.
+  const sources = new Map(
+    deps.sources.map((source) => {
+      const resolved = resolveSource(config, source);
+      const bucket = { tokens: resolved.rateLimit.requests, t: Date.now() };
+      return [source.id, { source, ...resolved, bucket }];
+    }),
+  );
+
+  const secrets = new Set<string>();
+  const addSecret = (s: string) => {
+    if (!s) return;
+    for (const form of [s, encodeURIComponent(s), JSON.stringify(s).slice(1, -1)])
+      secrets.add(form);
+  };
+  const keyOf = (s: Source) => (s.keyEnv && env[s.keyEnv]) || undefined;
+  for (const s of deps.sources) addSecret(keyOf(s) ?? "");
+
+  const redact = (text: string) => {
+    for (const s of [...secrets].sort((a, b) => b.length - a.length))
+      text = text.replaceAll(s, MARKER);
+    return text;
+  };
+
+  // ponytail: no size cap; expired entries are swept on write. Add an entry cap if memory matters.
+  const cache = new Map<string, { expires: number; result: BridgeResult }>();
+  const images = new Map<string, { data: Uint8Array; mimeType: string }>();
+
+  async function takeToken(b: { tokens: number; t: number }, rl: RateLimit, signal: AbortSignal) {
+    for (;;) {
+      const now = Date.now();
+      b.tokens = Math.min(rl.requests, b.tokens + ((now - b.t) * rl.requests) / rl.perMs);
+      b.t = now;
+      if (b.tokens >= 1) {
+        b.tokens -= 1;
+        return;
+      }
+      await sleep(((1 - b.tokens) * rl.perMs) / rl.requests, signal);
+    }
+  }
+
+  function makeFetch(signal: AbortSignal): OpContext["fetch"] {
+    return async (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("User-Agent", config.userAgent);
+      let current = new URL(url);
+      if (current.protocol !== "https:" && current.protocol !== "http:")
+        throw new Error(`refused scheme ${current.protocol}`);
+      for (let hops = 0; ; hops++) {
+        const res = await doFetch(current, { ...init, headers, redirect: "manual", signal });
+        const location = res.headers.get("location");
+        if (String(res.status).startsWith("3") && location) {
+          await res.body?.cancel();
+          if (hops >= limits.redirects) throw new Error("too many redirects");
+          const next = new URL(location, current);
+          if (next.host !== current.host) throw new Error("cross-host redirect refused");
+          if (
+            next.protocol !== "https:" &&
+            !(next.protocol === "http:" && current.protocol === "http:")
+          )
+            throw new Error("redirect to insecure or unknown scheme refused");
+          current = next;
+          continue;
+        }
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        if (res.body) {
+          for await (const chunk of res.body) {
+            size += chunk.byteLength;
+            // Leaving the loop cancels the stream.
+            if (size > limits.responseBytes)
+              throw new Error(`response over ${limits.responseBytes} bytes`);
+            chunks.push(chunk);
+          }
+        }
+        return new Response(Buffer.concat(chunks), {
+          status: res.status,
+          statusText: res.statusText,
+          headers: res.headers,
+        });
+      }
+    };
+  }
+
+  function forRun(runId: string) {
+    const refs: string[] = [];
+    let calls = 0;
+    let active = 0;
+    let imageBytes = 0;
+    let released = false;
+    const waiters = new Set<() => void>();
+
+    async function acquire(signal: AbortSignal) {
+      while (active >= limits.concurrentFetches) {
+        await new Promise<void>((resolve, reject) => {
+          const wake = () => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          };
+          const onAbort = () => {
+            waiters.delete(wake);
+            reject(new Error("aborted"));
+          };
+          if (signal.aborted) return onAbort();
+          waiters.add(wake);
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+      active++;
+    }
+    function releaseSlot() {
+      active--;
+      const all = [...waiters];
+      waiters.clear();
+      for (const w of all) w();
+    }
+
+    const call = async (
+      c: { source: string; op: string; args: unknown },
+      signal: AbortSignal,
+    ): Promise<{ result: BridgeResult; hit: boolean }> => {
+      if (++calls > limits.bridgeCalls)
+        throw new Error(`bridge call limit ${limits.bridgeCalls} reached`);
+      const entry = typeof c.source === "string" ? sources.get(c.source) : undefined;
+      if (!entry) throw new Error(`unknown source: ${String(c.source)}`);
+      const { source } = entry;
+      if (typeof c.op !== "string" || !Object.hasOwn(source.ops, c.op))
+        throw new Error(`unknown op: ${source.id}.${String(c.op)}`);
+      const op = source.ops[c.op];
+      if (hasUrl(c.args)) throw new Error("URL-shaped args are not allowed");
+      const parsed = op.args.safeParse(c.args);
+      if (!parsed.success) throw new Error(`invalid args: ${z.prettifyError(parsed.error)}`);
+      const key = keyOf(source);
+      if (source.keyEnv && !key) throw new Error(`not configured: ${source.keyEnv}`);
+      if (signal.aborted) throw new Error("aborted");
+
+      const cacheKey = JSON.stringify([source.id, c.op, parsed.data]);
+      const cached = cache.get(cacheKey);
+      if (cached && Date.now() < cached.expires) return { result: cached.result, hit: true };
+
+      await acquire(signal);
+      const ac = new AbortController();
+      const onAbort = () => ac.abort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let usedImage = false;
+      let settled = false;
+      try {
+        await takeToken(entry.bucket, entry.rateLimit, signal);
+        const ctx: OpContext = {
+          fetch: makeFetch(ac.signal),
+          key,
+          signal: ac.signal,
+          addSecret,
+          putImage(bytes, mimeType) {
+            if (settled || released) throw new Error("call already finished");
+            if (refs.length >= limits.images)
+              throw new Error(`image limit ${limits.images} reached`);
+            if (imageBytes + bytes.byteLength > limits.imageBytes)
+              throw new Error(`image bytes over ${limits.imageBytes}`);
+            usedImage = true;
+            imageBytes += bytes.byteLength;
+            const ref = randomUUID();
+            images.set(ref, { data: bytes, mimeType });
+            refs.push(ref);
+            return ref;
+          },
+        };
+        const running = op.run(parsed.data, ctx);
+        running.catch(() => {});
+        const timedOut = new Promise<"timeout">((r) => {
+          timer = setTimeout(() => r("timeout"), entry.timeoutMs);
+        });
+        const aborted = new Promise<never>((_, reject) => {
+          if (signal.aborted) reject(new Error("aborted"));
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+        aborted.catch(() => {});
+        const out = await Promise.race([running, timedOut, aborted]);
+        const base = { source: source.id, attribution: source.attribution };
+        if (out === "timeout")
+          return { result: { ...base, features: [], timedOut: true }, hit: false };
+        const result: BridgeResult = { ...base, features: out };
+        if (!usedImage && entry.cacheTtlMs > 0) {
+          const now = Date.now();
+          for (const [k, v] of cache) if (v.expires <= now) cache.delete(k);
+          cache.set(cacheKey, { expires: now + entry.cacheTtlMs, result });
+        }
+        return { result, hit: false };
+      } finally {
+        settled = true;
+        clearTimeout(timer);
+        ac.abort();
+        signal.removeEventListener("abort", onAbort);
+        releaseSlot();
+      }
+    };
+
+    const bridge: Bridge = async (c, signal) => {
+      const started = Date.now();
+      let outcome = "error";
+      let hit = false;
+      try {
+        const r = await call(c, signal);
+        hit = r.hit;
+        outcome = r.result.timedOut ? "timeout" : `ok ${r.result.features.length} features`;
+        // Redact the serialized result so no form of a key ever enters the sandbox.
+        return JSON.parse(redact(JSON.stringify(r.result))) as BridgeResult;
+      } catch (e) {
+        const message = redact(e instanceof Error ? e.message : String(e));
+        outcome = `error: ${message}`;
+        // Only the redacted message crosses: no cause, no host stack.
+        const err = new Error(message);
+        err.stack = message;
+        throw err;
+      } finally {
+        log(
+          redact(
+            `${runId} ${String(c?.source)}.${String(c?.op)} ${Date.now() - started}ms cache=${hit ? "hit" : "miss"} ${outcome}`,
+          ),
+        );
+      }
+    };
+
+    return {
+      bridge,
+      imageRefs: () => [...refs],
+      release() {
+        released = true;
+        for (const r of refs) images.delete(r);
+      },
+    };
+  }
+
+  return {
+    forRun,
+    redact,
+    takeImage(ref) {
+      const img = images.get(ref);
+      images.delete(ref);
+      return img;
+    },
+    configured: (s) => !s.keyEnv || !!env[s.keyEnv],
+  };
+}
