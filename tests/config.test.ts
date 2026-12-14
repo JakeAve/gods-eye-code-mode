@@ -80,7 +80,8 @@ test("process.env, process.argv and --config stay out of src except bin.ts and c
 });
 
 // Per-file allowlist for legitimate constants (e.g. Earth radius in prelude.ts).
-const numericAllowlist = new Set(["prelude.ts"]);
+// runtime/quickjs.ts: 1024 for MB/KB-to-bytes unit conversion, not a tunable.
+const numericAllowlist = new Set(["prelude.ts", "runtime/quickjs.ts"]);
 
 test("no numeric literal of 10 or more in src outside config.ts and sources/", () => {
   for (const f of files(src)) {
