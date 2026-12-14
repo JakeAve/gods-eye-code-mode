@@ -238,6 +238,11 @@ describe("fetch", () => {
     expect(cross.fetched).toHaveLength(1);
   });
 
+  test("a 204 response reaches the op with an empty body", async () => {
+    const { call } = setup({ respond: () => new Response(null, { status: 204 }) });
+    expect((await call("fake", "get", { path: "x" })).features[0].properties.body).toBe("");
+  });
+
   test("oversized body is refused", async () => {
     const { call } = setup({
       config: { limits: { responseBytes: 8 } },
@@ -286,6 +291,7 @@ describe("cache, rate limit, timeout", () => {
 
     const ac = new AbortController();
     const third = call("tight", "ping", {}, ac.signal);
+    await vi.advanceTimersByTimeAsync(1); // now inside the bucket sleep
     ac.abort();
     await expect(third).rejects.toThrow("aborted");
   });

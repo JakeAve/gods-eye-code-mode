@@ -119,7 +119,8 @@ export function createHost(deps: {
             chunks.push(chunk);
           }
         }
-        return new Response(Buffer.concat(chunks), {
+        // Null-body statuses (204, 304) reject any body, even an empty one.
+        return new Response(chunks.length ? Buffer.concat(chunks) : null, {
           status: res.status,
           statusText: res.statusText,
           headers: res.headers,
@@ -186,7 +187,14 @@ export function createHost(deps: {
 
       await acquire(signal);
       const ac = new AbortController();
-      const onAbort = () => ac.abort();
+      let rejectAborted: (e: Error) => void = () => {};
+      const aborted = new Promise<never>((_, reject) => (rejectAborted = reject));
+      aborted.catch(() => {});
+      const onAbort = () => {
+        ac.abort();
+        rejectAborted(new Error("aborted"));
+      };
+      if (signal.aborted) onAbort();
       signal.addEventListener("abort", onAbort, { once: true });
       let timer: ReturnType<typeof setTimeout> | undefined;
       let usedImage = false;
@@ -217,11 +225,6 @@ export function createHost(deps: {
         const timedOut = new Promise<"timeout">((r) => {
           timer = setTimeout(() => r("timeout"), entry.timeoutMs);
         });
-        const aborted = new Promise<never>((_, reject) => {
-          if (signal.aborted) reject(new Error("aborted"));
-          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-        });
-        aborted.catch(() => {});
         const out = await Promise.race([running, timedOut, aborted]);
         const base = { source: source.id, attribution: source.attribution };
         if (out === "timeout")
