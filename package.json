@@ -18,9 +18,16 @@
     "check": "vp check",
     "prepublishOnly": "vp run build",
     "prepare": "vp config",
-    "fix": "vp check --fix"
+    "fix": "vp check --fix",
+    "config:schema": "node scripts/config-schema.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "quickjs-emscripten": "^0.32.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
     "@types/node": "^26.6.5",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
@@ -35,5 +42,8 @@
       "version": "11.19.0",
       "onFail": "download"
     }
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

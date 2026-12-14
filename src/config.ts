@@ -1,0 +1,86 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+import type { RateLimit, Source } from "./sources/types.ts";
+
+const rateLimit = z.strictObject({
+  requests: z.number().int().positive(),
+  perMs: z.number().int().positive(),
+});
+
+const limits = z.strictObject({
+  wallClockMs: z.number().int().min(1_000).max(300_000).default(60_000),
+  memoryMb: z.number().int().min(8).max(1024).default(128),
+  stackKb: z.number().int().min(16).max(1024).default(64),
+  logBytes: z
+    .number()
+    .int()
+    .positive()
+    .default(64 * 1024),
+  bridgeCalls: z.number().int().positive().default(200),
+  concurrentFetches: z.number().int().positive().default(8),
+  responseBytes: z
+    .number()
+    .int()
+    .positive()
+    .default(5 * 1024 * 1024),
+  images: z.number().int().nonnegative().default(6),
+  imageBytes: z
+    .number()
+    .int()
+    .nonnegative()
+    .default(600 * 1024),
+  valueBytes: z
+    .number()
+    .int()
+    .positive()
+    .default(100 * 1024),
+  redirects: z.number().int().nonnegative().default(3),
+});
+
+export const configSchema = z.strictObject({
+  runtime: z.literal("quickjs").default("quickjs"),
+  // Generic on purpose: no project name or URL leaves the machine.
+  userAgent: z.string().min(1).default("Mozilla/5.0 (compatible; data-client)"),
+  opTimeoutMs: z.number().int().positive().default(20_000),
+  cacheTtlMs: z.number().int().nonnegative().default(60_000),
+  limits: limits.prefault({}),
+  sources: z
+    .record(
+      z.string(),
+      z.strictObject({
+        timeoutMs: z.number().int().positive().optional(),
+        cacheTtlMs: z.number().int().nonnegative().optional(),
+        rateLimit: rateLimit.optional(),
+      }),
+    )
+    .default({}),
+});
+
+export type Config = z.infer<typeof configSchema>;
+
+/** Reads `--config <path>` from argv (JSON, merged over defaults). Throws on invalid. */
+export function loadConfig(argv: string[]): Config {
+  const i = argv.indexOf("--config");
+  if (i === -1) return configSchema.parse({});
+  const path = argv[i + 1];
+  if (!path) throw new Error("--config needs a path");
+  return configSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+}
+
+/** Effective per-source settings. Throws if the override is looser than the published limit. */
+export function resolveSource(
+  config: Config,
+  source: Source,
+): { timeoutMs: number; cacheTtlMs: number; rateLimit: RateLimit } {
+  const o = config.sources[source.id] ?? {};
+  const rateLimit = o.rateLimit ?? source.rateLimit;
+  // Compare rates as requests per ms; a higher rate is looser.
+  if (rateLimit.requests / rateLimit.perMs > source.rateLimit.requests / source.rateLimit.perMs) {
+    throw new Error(`config.sources.${source.id}.rateLimit is looser than the published limit`);
+  }
+  return {
+    timeoutMs: o.timeoutMs ?? config.opTimeoutMs,
+    cacheTtlMs: o.cacheTtlMs ?? config.cacheTtlMs,
+    rateLimit,
+  };
+}
