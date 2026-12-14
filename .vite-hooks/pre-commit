@@ -1,1 +1,2 @@
+[ "$(git branch --show-current)" = main ] && { echo "no commits on main"; exit 1; }
 vp staged
