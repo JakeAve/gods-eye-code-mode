@@ -4,7 +4,7 @@ import type { RateLimit, Source } from "./sources/types.ts";
 
 const rateLimit = z.strictObject({
   requests: z.number().int().positive(),
-  perMs: z.number().int().positive(),
+  perMs: z.number().int().positive().max(86_400_000), // one day; keeps setTimeout from overflowing
 });
 
 // Node's setTimeout overflows past 2^31-1 ms; nothing here needs more than the wall-clock cap.

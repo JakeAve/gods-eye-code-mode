@@ -160,7 +160,7 @@
               "perMs": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 86400000
               }
             },
             "required": ["requests", "perMs"],
