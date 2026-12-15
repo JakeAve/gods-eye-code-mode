@@ -1,15 +1,10 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { bboxSchema, isoMs, type Feature, type Source } from "./types.ts";
 
-const lon = z.number().min(-180).max(180);
-const lat = z.number().min(-90).max(90);
 const args = z.strictObject({
-  bbox: z.tuple([lon, lat, lon, lat]),
+  bbox: bboxSchema,
   limit: z.number().int().min(1).max(200).default(50),
 });
-
-const iso = (v: unknown): string | null =>
-  typeof v === "number" && Number.isFinite(v) ? new Date(v).toISOString() : null;
 
 export const nifc: Source = {
   id: "nifc",
@@ -55,10 +50,10 @@ export const nifc: Source = {
                 typeof p.poly_IncidentName === "string" && p.poly_IncidentName
                   ? p.poly_IncidentName
                   : "Wildfire perimeter",
-              time: iso(p.poly_DateCurrent),
+              time: isoMs(p.poly_DateCurrent),
               acres: p.attr_IncidentSize,
               containedPct: p.attr_PercentContained,
-              discovered: iso(p.attr_FireDiscoveryDateTime),
+              discovered: isoMs(p.attr_FireDiscoveryDateTime),
             },
           };
         });

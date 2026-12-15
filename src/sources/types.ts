@@ -1,5 +1,22 @@
-import type { z } from "zod";
+import { z } from "zod";
 import type { Config } from "../config.ts";
+
+const lon = z.number().min(-180).max(180);
+const lat = z.number().min(-90).max(90);
+/** [west, south, east, north]; boxes across the antimeridian are refused, not wrapped. */
+export const bboxSchema = z
+  .tuple([lon, lat, lon, lat])
+  .refine(
+    ([w, s, e, n]) => w <= e && s <= n,
+    "bbox must be [west, south, east, north] with west <= east and south <= north",
+  );
+
+/** ISO UTC for an epoch-ms number, or null when it is not a valid date. */
+export function isoMs(v: unknown): string | null {
+  if (typeof v !== "number") return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
 
 export type RateLimit = { requests: number; perMs: number };
 

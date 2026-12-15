@@ -31,7 +31,7 @@ test("builds the URL and headers; offset onset becomes UTC; null geometry surviv
   const { ctx, urls, inits } = stubCtx(() => new Response(JSON.stringify(body)));
   const out = await op.run(op.args.parse({ lat: 40.7, lon: -74 }), ctx);
   expect(urls[0]!.origin + urls[0]!.pathname).toBe("https://api.weather.gov/alerts/active");
-  expect(Object.fromEntries(urls[0]!.searchParams)).toEqual({ point: "40.7,-74" });
+  expect(Object.fromEntries(urls[0]!.searchParams)).toEqual({ point: "40.7000,-74.0000" });
   expect(inits[0]).toEqual({ headers: { Accept: "application/geo+json" } });
   expect(out).toHaveLength(2);
   expect(out[0]!.geometry).toBeNull();

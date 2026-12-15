@@ -69,6 +69,8 @@ const ais = z.strictObject({
 
 const gdacs = z.strictObject({
   listTtlMs: z.number().int().positive().default(900_000),
+  // Look-back of the event list request; a wider window makes GDACS much slower.
+  windowDays: z.number().int().min(1).max(365).default(14),
 });
 
 // Slack between the AIS window closing and the op timing out.

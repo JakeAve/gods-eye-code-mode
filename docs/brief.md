@@ -35,12 +35,18 @@ if (PLACE) {
   place = hit.properties;
 } else {
   center = POINT ?? { lat: (BBOX[1] + BBOX[3]) / 2, lon: (BBOX[0] + BBOX[2]) / 2 };
-  place = (await photon.reverse(center)).features[0]?.properties ?? {};
+  // The name only feeds the news query, so a geocoder failure must not sink the brief.
+  place = await photon.reverse(center).then(
+    (r) => r.features[0]?.properties ?? {},
+    () => ({}),
+  );
 }
 const bbox = BBOX ?? geo.bboxAround(center, RADIUS_KM);
 const days = Math.max(1, Math.ceil(HOURS / 24));
-// Plain "name, country" text: the bridge refuses anything URL-shaped.
-const label = [place.name, place.country].filter(Boolean).join(", ") || PLACE || "news";
+// Plain "name, state, country" text (state when photon has one): the bridge refuses
+// anything URL-shaped.
+const label =
+  [place.name, place.state, place.country].filter(Boolean).join(", ") || PLACE || "news";
 
 // 2. Every other source at once. A failure or timeout affects only its own entry.
 // Nearest traffic cameras come from the camera ops (see `search`), not this script.
@@ -51,7 +57,9 @@ const calls = {
   nws: nws.alerts(center),
   nifc: nifc.perimeters({ bbox }),
   gdacs: gdacs.events({ ...center, radiusKm: RADIUS_KM, country: place.country }),
-  eonet: eonet.events({ bbox, days }),
+  // EONET's days filters on each event's geometry dates, so a short window drops open
+  // events that started earlier; the default (30) keeps them.
+  eonet: eonet.events({ bbox }),
   adsb: adsb.aircraft({ ...center, radiusKm: Math.min(463, RADIUS_KM) }),
   ais: ais.vessels({ bbox }),
   news: news.search({ query: label, days: Math.min(30, days), limit: 10 }),

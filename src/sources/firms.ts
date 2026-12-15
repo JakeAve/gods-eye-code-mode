@@ -1,13 +1,8 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { bboxSchema, type Feature, type Source } from "./types.ts";
 
 const args = z.strictObject({
-  bbox: z.tuple([
-    z.number().min(-180).max(180),
-    z.number().min(-90).max(90),
-    z.number().min(-180).max(180),
-    z.number().min(-90).max(90),
-  ]),
+  bbox: bboxSchema,
   source: z.enum(["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "MODIS_NRT"]).default("VIIRS_NOAA20_NRT"),
   // FIRMS area API accepts a day range of 1 to 5.
   days: z.number().int().min(1).max(5).default(1),

@@ -26,7 +26,7 @@ export const nws: Source = {
       args,
       async run(a: z.infer<typeof args>, ctx) {
         const url = new URL("https://api.weather.gov/alerts/active");
-        url.searchParams.set("point", `${a.lat},${a.lon}`);
+        url.searchParams.set("point", `${a.lat.toFixed(4)},${a.lon.toFixed(4)}`);
         const res = await ctx.fetch(url, { headers: { Accept: "application/geo+json" } });
         if (!res.ok) throw new Error(`nws: HTTP ${res.status}`);
         const body = (await res.json()) as { features?: Feature[] };

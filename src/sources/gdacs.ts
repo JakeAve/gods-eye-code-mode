@@ -35,7 +35,7 @@ export const gdacs: Source = {
   ops: {
     events: {
       description:
-        "Current GDACS disaster events whose centroid is within radiusKm of a point, or whose country name contains `country`.",
+        "GDACS disaster events active in the last few days (config gdacs.windowDays, default 14) whose centroid is within radiusKm of a point, or whose country list names `country`.",
       signature:
         "gdacs.events(args: { lat: number; lon: number; radiusKm: number; country?: string }): Promise<BridgeResult> // Point features; properties: { title, time (ISO UTC), url, kind (EQ|TC|FL|VO|DR|WF), level, to (ISO UTC), summary, country }",
       args,
@@ -43,12 +43,19 @@ export const gdacs: Source = {
         if (!memo || Date.now() - memo.at >= ctx.config.gdacs.listTtlMs) {
           const url = new URL("https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH");
           url.searchParams.set("eventlist", "EQ;TC;FL;VO;DR;WF");
+          // Without a window the list takes ~50 s; with one, ~9 s. GDACS keeps an event when
+          // its span overlaps the window, so long droughts still come back. todate is tomorrow
+          // so today's events are in whether or not GDACS treats it as inclusive.
+          const day = 86_400_000;
+          const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+          url.searchParams.set("fromdate", ymd(Date.now() - ctx.config.gdacs.windowDays * day));
+          url.searchParams.set("todate", ymd(Date.now() + day));
           const res = await ctx.fetch(url);
           if (!res.ok) throw new Error(`gdacs: HTTP ${res.status}`);
           const body = (await res.json()) as { features?: Feature[] };
           memo = { at: Date.now(), features: body.features ?? [] };
         }
-        const want = a.country?.toLowerCase();
+        const want = a.country?.trim().toLowerCase();
         const out: Feature[] = [];
         for (const f of memo.features) {
           const p = f.properties ?? {};
@@ -58,10 +65,16 @@ export const gdacs: Source = {
             typeof c[0] === "number" &&
             typeof c[1] === "number" &&
             haversineKm(a.lat, a.lon, c[1], c[0]) <= a.radiusKm;
+          // Whole names only ("Oman" is not Romania); a prefix word still matches, so
+          // "United States" matches "United States of America".
           const inCountry =
-            want !== undefined &&
+            !!want &&
             typeof p.country === "string" &&
-            p.country.toLowerCase().includes(want);
+            p.country
+              .toLowerCase()
+              .split(",")
+              .map((c) => c.trim())
+              .some((c) => c === want || c.startsWith(`${want} `));
           if (!near && !inCountry) continue;
           const link = p.url as { report?: string } | undefined;
           out.push({

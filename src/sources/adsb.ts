@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { isoMs, type Feature, type Source } from "./types.ts";
 
 const args = z.strictObject({
   lat: z.number().min(-90).max(90),
@@ -32,7 +32,7 @@ export const adsb: Source = {
     aircraft: {
       description: "Aircraft currently reporting a position within radiusKm of a point.",
       signature:
-        'adsb.aircraft(args: { lat: number; lon: number; radiusKm: number /* <= 463 */ }): Promise<BridgeResult> // Point features; properties: { title, time (ISO UTC), hex, callsign?, reg?, type?, altFt?: number | "ground", speedKt?, track?, military }. Query strings passed to other sources must not start with `word:`.',
+        'adsb.aircraft(args: { lat: number; lon: number; radiusKm: number /* <= 463 */ }): Promise<BridgeResult> // Point features; properties: { title, time (ISO UTC), hex, callsign?, reg?, type?, altFt?: number | "ground", speedKt?, track?, military }.',
       args,
       async run(a: z.infer<typeof args>, ctx) {
         const nm = Math.ceil(a.radiusKm / 1.852);
@@ -59,7 +59,7 @@ export const adsb: Source = {
             geometry: { type: "Point", coordinates: [ac.lon, ac.lat] },
             properties: {
               title: flight || ac.r || ac.hex,
-              time: new Date(now - (num(ac.seen_pos) ?? 0) * 1000).toISOString(),
+              time: isoMs(now - (num(ac.seen_pos) ?? 0) * 1000),
               hex: ac.hex,
               callsign: flight || undefined,
               reg: ac.r,

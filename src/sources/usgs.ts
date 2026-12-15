@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { isoMs, type Feature, type Source } from "./types.ts";
 
 const args = z.strictObject({
   lat: z.number().min(-90).max(90),
@@ -49,7 +49,7 @@ export const usgs: Source = {
             properties: {
               mag: props.mag,
               place: props.place,
-              time: typeof props.time === "number" ? new Date(props.time).toISOString() : null,
+              time: isoMs(props.time),
               url: props.url,
               tsunami: props.tsunami,
               depthKm: coords?.coordinates?.[2],

@@ -12,6 +12,13 @@ ${item("No date")}
 ${item("Third", "Mon, 14 Dec 2026 08:00:00 GMT")}
 </channel></rss>`;
 
+test("news decodes entities once", async () => {
+  const one = `<rss><channel>${item("A &amp;#39; B", "Mon, 14 Dec 2026 10:00:00 GMT")}</channel></rss>`;
+  const { ctx } = stubCtx(() => new Response(one));
+  const out = await news.ops.search!.run(news.ops.search!.args.parse({ query: "q" }), ctx);
+  expect(out[0]!.properties.title).toBe("A &#39; B");
+});
+
 test("news builds the query, decodes, skips undated, honours limit", async () => {
   const { ctx, urls } = stubCtx(() => new Response(xml));
   const args = news.ops.search!.args.parse({ query: "Paris, France", limit: 2 });

@@ -188,6 +188,25 @@ test("drops entries past positionTtlMs and evicts the oldest past maxVessels", a
   expect([...aisCache.keys()]).toEqual([3]);
 });
 
+test("a rejected key (1008) throws even with cached vessels", async () => {
+  const p = run([-10, 40, 5, 50]);
+  last().serverOpen();
+  last().push(111, 0, 45);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await p).toHaveLength(1);
+  const p2 = run([-10, 40, 5, 50]);
+  last().serverClose(1008, "Api Key Is Not Valid");
+  await expect(p2).rejects.toThrow("code 1008");
+});
+
+test("a position without numeric coordinates is dropped, not put at 0,0", async () => {
+  const p = run([-10, -10, 10, 10]);
+  last().serverOpen();
+  last().push(111, 0, 0, { Latitude: null, Longitude: "" });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await p).toEqual([]);
+});
+
 test("an error before any data with an empty cache rejects without the key", async () => {
   const p = run([-10, 40, 5, 50]);
   last().serverOpen();

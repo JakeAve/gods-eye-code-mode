@@ -1,10 +1,8 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { bboxSchema, type Feature, type Source } from "./types.ts";
 
-const lon = z.number().min(-180).max(180);
-const lat = z.number().min(-90).max(90);
 const args = z.strictObject({
-  bbox: z.tuple([lon, lat, lon, lat]),
+  bbox: bboxSchema,
   days: z.number().int().min(1).max(365).default(30),
   limit: z.number().int().min(1).max(500).default(100),
 });

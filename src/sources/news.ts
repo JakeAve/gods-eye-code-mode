@@ -7,13 +7,17 @@ const args = z.strictObject({
   limit: z.number().int().min(1).max(100).default(20),
 });
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"' };
 
+// One pass, so "&amp;#39;" decodes once to "&#39;", not twice to "'".
 const decode = (s: string) =>
-  s
-    .replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ENTITIES[e]!)
-    .replace(/&#(\d+);/g, (m, n: string) => safeCode(Number(n), m))
-    .replace(/&#x([0-9a-f]+);/gi, (m, n: string) => safeCode(parseInt(n, 16), m));
+  s.replace(/&(amp|lt|gt|quot|#(\d+)|#x([0-9a-f]+));/gi, (m, e: string, d?: string, h?: string) =>
+    d !== undefined
+      ? safeCode(Number(d), m)
+      : h !== undefined
+        ? safeCode(parseInt(h, 16), m)
+        : (ENTITIES[e.toLowerCase()] ?? m),
+  );
 
 const safeCode = (n: number, fallback: string) =>
   n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : fallback;

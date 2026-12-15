@@ -53,3 +53,11 @@ test("adsb falls back to Date.now when now is implausible, and caps radius", asy
   expect(out[0]!.properties.time).toBe("2026-12-14T12:00:00.000Z");
   expect(adsb.ops.aircraft!.args.safeParse({ lat: 0, lon: 0, radiusKm: 464 }).success).toBe(false);
 });
+
+test("adsb nulls an out-of-range time instead of failing the op", async () => {
+  const { ctx } = stubCtx(
+    () => new Response(JSON.stringify({ ac: [{ hex: "a", lat: 0, lon: 0, seen_pos: 1e15 }] })),
+  );
+  const out = await adsb.ops.aircraft!.run({ lat: 0, lon: 0, radiusKm: 10 }, ctx);
+  expect(out[0]!.properties.time).toBeNull();
+});

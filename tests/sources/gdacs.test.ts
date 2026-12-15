@@ -59,3 +59,27 @@ test("gdacs filters by radius or country, maps props, and memoizes by TTL", asyn
   expect(urls).toHaveLength(2);
   expect(urls[0]!.searchParams.get("eventlist")).toBe("EQ;TC;FL;VO;DR;WF");
 });
+
+test("gdacs matches whole country names and asks for a dated window", async () => {
+  // An hour past the other test, so its memo has expired.
+  vi.useFakeTimers({ now: new Date("2026-12-14T13:00:00Z") });
+  const list = JSON.stringify({
+    features: [
+      feat(0, 0, "EQ", "Romania"),
+      feat(0, 0, "FL", "Aruba, , Oman, "),
+      feat(0, 0, "TC", "Mexico, United States of America"),
+      feat(0, 0, "DR", "Papua New Guinea"),
+    ],
+  });
+  const { ctx, urls } = stubCtx(() => new Response(list), {
+    config: configSchema.parse({ gdacs: { listTtlMs: 1 } }),
+  });
+  const kinds = async (country: string) =>
+    (await run(ctx, { lat: 60, lon: 60, country })).map((f) => f.properties.kind);
+  expect(await kinds("Oman")).toEqual(["FL"]);
+  expect(await kinds("United States")).toEqual(["TC"]);
+  expect(await kinds("Guinea")).toEqual([]);
+  expect(await kinds(" ")).toEqual([]);
+  expect(urls[0]!.searchParams.get("fromdate")).toBe("2026-11-30");
+  expect(urls[0]!.searchParams.get("todate")).toBe("2026-12-15");
+});

@@ -1,6 +1,9 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
+import { ais } from "../src/sources/ais.ts";
+import { eonet } from "../src/sources/eonet.ts";
 import { firms } from "../src/sources/firms.ts";
 import { sources } from "../src/sources/index.ts";
+import { nifc } from "../src/sources/nifc.ts";
 import { usgs } from "../src/sources/usgs.ts";
 import { expectContract, stubCtx } from "./stub.ts";
 
@@ -112,6 +115,10 @@ test("arg schemas reject bad input", () => {
   expect(h.safeParse({ bbox: [0, 0, 1, 91] }).success).toBe(false);
   expect(h.safeParse({ bbox: [0, 0, 1, 1], days: 6 }).success).toBe(false);
   expect(h.safeParse({ bbox: [0, 0, 1, 1], extra: 1 }).success).toBe(false);
+  for (const op of [h, ais.ops.vessels!.args, eonet.ops.events!.args, nifc.ops.perimeters!.args]) {
+    expect(op.safeParse({ bbox: [170, 0, -170, 1] }).success).toBe(false); // west > east
+    expect(op.safeParse({ bbox: [0, 1, 1, 0] }).success).toBe(false); // south > north
+  }
 });
 
 test("index contains every source once", () => {

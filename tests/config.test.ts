@@ -27,7 +27,7 @@ test("defaults parse", () => {
   expect(c.limits.redirects).toBe(3);
   expect(c.sources).toEqual({});
   expect(c.ais).toEqual({ windowMs: 10_000, positionTtlMs: 900_000, maxVessels: 1000 });
-  expect(c.gdacs).toEqual({ listTtlMs: 900_000 });
+  expect(c.gdacs).toEqual({ listTtlMs: 900_000, windowDays: 14 });
 });
 
 test("ais.windowMs must leave 2 s inside the ais op timeout and the wall clock", () => {

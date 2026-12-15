@@ -1,15 +1,10 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { bboxSchema, type Feature, type Source } from "./types.ts";
 
 const STREAM = "wss://stream.aisstream.io/v0/stream";
 
 const args = z.strictObject({
-  bbox: z.tuple([
-    z.number().min(-180).max(180),
-    z.number().min(-90).max(90),
-    z.number().min(-180).max(180),
-    z.number().min(-90).max(90),
-  ]),
+  bbox: bboxSchema,
 });
 
 /** Latest position per MMSI across runs; Map order is recency (oldest first). */
@@ -31,8 +26,11 @@ function toFeature(msg: unknown): Feature | undefined {
   };
   const pr = body?.PositionReport;
   const mmsi = Number(meta?.MMSI ?? pr?.UserID);
-  const lat = Number(pr?.Latitude ?? meta?.latitude);
-  const lon = Number(pr?.Longitude ?? meta?.longitude);
+  // Numbers only: Number(null) or Number("") would put a ship at 0,0.
+  const pick = (a: unknown, b: unknown) =>
+    typeof a === "number" ? a : typeof b === "number" ? b : NaN;
+  const lat = pick(pr?.Latitude, meta?.latitude);
+  const lon = pick(pr?.Longitude, meta?.longitude);
   if (!Number.isInteger(mmsi) || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return;
   const name = typeof meta?.ShipName === "string" ? meta.ShipName.replace(/@+/g, "").trim() : "";
   const sog = Number(pr?.Sog);
@@ -78,6 +76,7 @@ export const ais: Source = {
         const [w, s, e, n] = a.bbox;
         let gotData = false;
 
+        let authFailed = false;
         const failure = await new Promise<string | undefined>((resolve) => {
           // Node's WebSocket (undici) accepts a `headers` init; the DOM type does not know it.
           const ws = new WebSocket(STREAM, {
@@ -132,8 +131,11 @@ export const ais: Source = {
           };
           // Code and reason only: never the sent payload.
           ws.onerror = () => finish("ais: stream error");
-          ws.onclose = (ev: CloseEvent) =>
+          ws.onclose = (ev: CloseEvent) => {
+            // 1008 is a rejected key: never hide it behind cached ships.
+            if (ev.code === 1008) authFailed = true;
             finish(`ais: stream closed (code ${ev.code}${ev.reason ? `, ${ev.reason}` : ""})`);
+          };
         });
 
         const now = Date.now();
@@ -145,10 +147,9 @@ export const ais: Source = {
           .map((v) => v.feature)
           .filter((f) => {
             const [lon, lat] = (f.geometry as { coordinates: [number, number] }).coordinates;
-            const inLon = w <= e ? lon >= w && lon <= e : lon >= w || lon <= e;
-            return inLon && lat >= s && lat <= n;
+            return lon >= w && lon <= e && lat >= s && lat <= n;
           });
-        if (failure && !gotData && inBox.length === 0) throw new Error(failure);
+        if (failure && (authFailed || (!gotData && inBox.length === 0))) throw new Error(failure);
         return inBox;
       },
     },
