@@ -9,7 +9,18 @@ This repo ships a project `.mcp.json` for Claude Code. Build first (`npm run bui
 - put it in the gitignored `.claude/settings.local.json` as `{ "env": { "FIRMS_MAP_KEY": "<your key>" } }` (Claude Code applies settings `env` to its own environment), or
 - export `FIRMS_MAP_KEY` in the shell that launches Claude Code.
 
-Approve the project server when Claude Code asks on first use. Without a key, `usgs` still works and `firms` reports `not configured: FIRMS_MAP_KEY`.
+Approve the project server when Claude Code asks on first use.
+
+Both keys are optional; every other source needs none:
+
+- `FIRMS_MAP_KEY` for `firms` (NASA FIRMS fire hotspots).
+- `AISSTREAM_API_KEY` for `ais` (live ship positions from aisstream.io).
+
+Without a key, that source reports `not configured: <KEY>` and the rest keep working.
+
+## Example: "what's happening here?"
+
+[`docs/brief.md`](docs/brief.md) is a complete `execute` script: it geocodes a place, asks every source at once, and returns a short summary per source. Calling `ais` keeps the stream open for up to `ais.windowMs` (default 10 s), so every brief that calls it takes at least that long.
 
 For clients outside this repo (e.g. Claude Desktop), use an absolute bin path and Node's `--env-file` flag pointing at a key file you keep outside git, instead of an inline key:
 
@@ -27,6 +38,6 @@ For clients outside this repo (e.g. Claude Desktop), use an absolute bin path an
 }
 ```
 
-The key file holds one line, `FIRMS_MAP_KEY=<your key>`. Add `"--config", "/absolute/path/to/config.json"` after the bin path to override limits.
+The key file holds one `NAME=<your key>` line per key (`FIRMS_MAP_KEY`, `AISSTREAM_API_KEY`). Add `"--config", "/absolute/path/to/config.json"` after the bin path to override limits.
 
 `--config` is optional (see `config.schema.json`). CPU-bound script code is cut at `limits.cpuMs` (time spent in synchronous script code, default 5 s), so a busy loop cannot hold the server for the whole wall clock. Both limits are soft against long-running native built-ins: a single long built-in call cannot be interrupted mid-call, though a run that finishes late still returns `ok: false`.

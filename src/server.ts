@@ -40,7 +40,7 @@ export function createServer(deps: {
     "execute",
     {
       description:
-        "Run TypeScript (erasable types only, no imports) in a sandbox. Source ids (e.g. usgs, firms) are globals whose ops return Promise<BridgeResult>; use Promise.all to call several at once, filter in code, and `return` the value. Use `search` for signatures.",
+        "Run TypeScript (erasable types only, no imports) in a sandbox. Source ids (e.g. photon to geocode a place, then usgs, nws, news) are globals whose ops return Promise<BridgeResult>; use Promise.all or Promise.allSettled to call several at once, filter in code, and `return` the value. Call `search` first for every source and its signatures.",
       inputSchema: z.object({ code: z.string() }),
     },
     async ({ code }) => {

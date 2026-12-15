@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect } from "vite-plus/test";
 import { type Config, configSchema } from "../src/config.ts";
 import type { Feature, OpContext } from "../src/sources/types.ts";
@@ -35,4 +36,11 @@ export function expectContract(features: Feature[]): void {
       expect(new Date(time as string).toISOString()).toBe(time);
     }
   }
+}
+
+/** The one fenced js block in docs/brief.md, i.e. the documented brief script. */
+export function briefScript(place: string): string {
+  const md = readFileSync(new URL("../docs/brief.md", import.meta.url), "utf8");
+  const code = /```js\n([\s\S]*?)```/.exec(md)![1]!;
+  return code.replace(/const PLACE = "[^"]*";/, `const PLACE = ${JSON.stringify(place)};`);
 }

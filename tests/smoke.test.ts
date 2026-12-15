@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, test } from "vite-plus/test";
+import { briefScript } from "./stub.ts";
 
 const BIN = new URL("../dist/bin.mjs", import.meta.url).pathname;
 const hasBin = existsSync(BIN);
@@ -13,6 +14,8 @@ try {
   process.loadEnvFile();
 } catch {}
 const key = process.env.FIRMS_MAP_KEY;
+const aisKey = process.env.AISSTREAM_API_KEY;
+const live = !!process.env.LIVE;
 
 async function connect(args: string[] = [], extra: Record<string, string> = {}) {
   const client = new Client({ name: "smoke", version: "0.0.0" });
@@ -42,9 +45,9 @@ describe.skipIf(!hasBin)("built bin, offline", () => {
       const found = JSON.parse(
         text(await client.callTool({ name: "search", arguments: { query: "" } })),
       );
-      expect(new Set(found.map((f: { source: string }) => f.source))).toEqual(
-        new Set(["usgs", "firms"]),
-      );
+      const ids = new Set(found.map((f: { source: string }) => f.source));
+      for (const id of ["usgs", "firms", "photon", "openmeteo", "news", "ais"])
+        expect(ids).toContain(id);
 
       const r = await client.callTool({ name: "execute", arguments: { code: "return 1 + 1" } });
       expect(r.isError).toBeFalsy();
@@ -61,7 +64,7 @@ describe.skipIf(!hasBin)("built bin, offline", () => {
   });
 });
 
-describe.skipIf(!hasBin || !key)("built bin, live", () => {
+describe.skipIf(!hasBin || !key || !live)("built bin, live", () => {
   test("usgs and firms in parallel", { timeout: 90_000 }, async () => {
     const client = await connect([], { FIRMS_MAP_KEY: key! });
     try {
@@ -79,6 +82,57 @@ describe.skipIf(!hasBin || !key)("built bin, live", () => {
       const v = JSON.parse(text(r));
       expect(v.attributions.every((a: string) => a.length > 0)).toBe(true);
       expect(v.filtered).toBeLessThanOrEqual(v.total);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe.skipIf(!hasBin || !live)("built bin, live brief", () => {
+  test("docs/brief.md for Paradise, California", { timeout: 90_000 }, async () => {
+    const extra: Record<string, string> = {};
+    if (key) extra.FIRMS_MAP_KEY = key;
+    if (aisKey) extra.AISSTREAM_API_KEY = aisKey;
+    const client = await connect([], extra);
+    try {
+      const started = Date.now();
+      const r = await client.callTool(
+        { name: "execute", arguments: { code: briefScript("Paradise, California") } },
+        { timeout: 85_000 },
+      );
+      console.error(
+        `live brief took ${Date.now() - started} ms; keys firms=${!!key} ais=${!!aisKey}`,
+      );
+      expect(r.isError, text(r)).toBeFalsy();
+      const { sources } = JSON.parse(text(r));
+      for (const [id, s] of Object.entries(sources))
+        console.error(`  ${id}: ${JSON.stringify(s).slice(0, 300)}`);
+      for (const id of [
+        "photon",
+        "openmeteo",
+        "usgs",
+        "firms",
+        "nws",
+        "nifc",
+        "gdacs",
+        "eonet",
+        "adsb",
+        "ais",
+        "news",
+      ])
+        expect(sources).toHaveProperty(id);
+      expect(sources.photon.ok).toBe(true);
+      expect(sources.openmeteo.n).toBe(1);
+      expect(sources.news.n).toBeGreaterThan(0);
+      for (const id of ["usgs", "nws", "nifc", "eonet", "adsb", "gdacs"])
+        expect(sources[id].error, id).toBeUndefined();
+      if (key) expect(sources.firms.error).toBeUndefined();
+      if (aisKey) expect(sources.ais.error).toBeUndefined();
+      for (const s of Object.values(sources) as { top3?: { title: unknown; time: unknown }[] }[])
+        for (const t of s.top3 ?? []) {
+          expect(typeof t.title).toBe("string");
+          if (t.time !== null) expect(new Date(t.time as string).toISOString()).toBe(t.time);
+        }
     } finally {
       await client.close();
     }

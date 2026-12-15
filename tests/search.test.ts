@@ -9,9 +9,11 @@ const deps = (env: Record<string, string> = {}) => ({
   host: createHost({ config: configSchema.parse({}), sources, env, log: () => {} }),
 });
 
-test('search("") lists both real sources with signatures; firms unconfigured without its key', () => {
+test('search("") lists real sources with signatures; firms unconfigured without its key', () => {
   const r = search("", deps());
-  expect(r.map((x) => `${x.source}.${x.op}`)).toEqual(["usgs.query", "firms.hotspots"]);
+  expect(r.map((x) => `${x.source}.${x.op}`)).toEqual(
+    expect.arrayContaining(["usgs.query", "firms.hotspots"]),
+  );
   for (const x of r) {
     expect(x.signature).toContain("Promise<BridgeResult>");
     expect(x.description).not.toBe("");
@@ -19,11 +21,15 @@ test('search("") lists both real sources with signatures; firms unconfigured wit
   }
   expect(r.find((x) => x.source === "usgs")!.configured).toBe(true);
   expect(r.find((x) => x.source === "firms")!.configured).toBe(false);
-  expect(search("", deps({ FIRMS_MAP_KEY: "k" })).every((x) => x.configured)).toBe(true);
+  const keyed = deps({ FIRMS_MAP_KEY: "k", AISSTREAM_API_KEY: "k" });
+  expect(search("", keyed).every((x) => x.configured)).toBe(true);
 });
 
 test("case-insensitive substring over id, op name and descriptions", () => {
-  const ops = (q: string) => search(q, deps()).map((x) => x.op);
+  const ops = (q: string) =>
+    search(q, deps())
+      .filter((x) => x.source === "usgs" || x.source === "firms")
+      .map((x) => x.op);
   expect(ops("FIRE")).toEqual(["hotspots"]);
   expect(ops("quer")).toEqual(["query"]);
   expect(ops("Earthquake")).toEqual(["query"]);

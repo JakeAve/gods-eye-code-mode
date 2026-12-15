@@ -114,6 +114,8 @@ test("arg schemas reject bad input", () => {
   expect(h.safeParse({ bbox: [0, 0, 1, 1], extra: 1 }).success).toBe(false);
 });
 
-test("index lists both sources", () => {
-  expect(sources.map((s) => s.id)).toEqual(["usgs", "firms"]);
+test("index contains every source once", () => {
+  const ids = sources.map((s) => s.id);
+  expect(ids).toEqual(expect.arrayContaining(["usgs", "firms", "photon", "news", "ais"]));
+  expect(new Set(ids).size).toBe(ids.length);
 });
