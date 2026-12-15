@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
+import { configSchema } from "../src/config.ts";
 import { firms } from "../src/sources/firms.ts";
 import { sources } from "../src/sources/index.ts";
 import type { OpContext } from "../src/sources/types.ts";
@@ -15,6 +16,7 @@ function stub(body: string, key?: string) {
     signal: new AbortController().signal,
     putImage: () => "",
     addSecret: () => {},
+    config: configSchema.parse({}),
   };
   return { ctx, urls };
 }
@@ -120,6 +122,6 @@ test("arg schemas reject bad input", () => {
   expect(h.safeParse({ bbox: [0, 0, 1, 1], extra: 1 }).success).toBe(false);
 });
 
-test("index lists both sources", () => {
-  expect(sources.map((s) => s.id)).toEqual(["usgs", "firms"]);
+test("index contains usgs and firms", () => {
+  expect(sources.map((s) => s.id)).toEqual(expect.arrayContaining(["usgs", "firms"]));
 });

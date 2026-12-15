@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createHost } from "../src/bridge.ts";
 import { configSchema } from "../src/config.ts";
-import type { BridgeResult, Feature, Source } from "../src/sources/types.ts";
+import type { BridgeResult, Feature, OpContext, Source } from "../src/sources/types.ts";
 
 const KEY = "s3cr3t/k+y=";
 const ENC = encodeURIComponent(KEY);
@@ -415,5 +415,178 @@ describe("per-run caps", () => {
     expect(host.takeImage(ra)).toBeUndefined();
     run.release();
     expect(host.takeImage(rb)).toBeUndefined();
+  });
+});
+
+describe("contact", () => {
+  const CONTACT = "me@contact.test";
+  let seen: OpContext | undefined;
+  const spot: Source = {
+    id: "spot",
+    description: "",
+    attribution: "Spot",
+    rateLimit: { requests: 1000, perMs: 1000 },
+    contactHost: "api.spot.test",
+    ops: {
+      both: {
+        description: "",
+        signature: "",
+        args: z.strictObject({}),
+        async run(_a, ctx) {
+          seen = ctx;
+          await ctx.fetch(new URL("https://api.spot.test/x"));
+          await ctx.fetch(new URL("https://other.test/y"));
+          return [feature({ echo: CONTACT })];
+        },
+      },
+      fail: {
+        description: "",
+        signature: "",
+        args: z.strictObject({}),
+        async run() {
+          throw new Error(`rejected ${CONTACT}`);
+        },
+      },
+    },
+  };
+  const make = (env: Record<string, string>) => {
+    const uas: [string, string][] = [];
+    const logs: string[] = [];
+    const config = configSchema.parse({});
+    const host = createHost({
+      config,
+      sources: [spot],
+      env,
+      log: (l) => logs.push(l),
+      fetch: (async (input: URL, init?: RequestInit) => {
+        uas.push([new URL(input).host, new Headers(init?.headers).get("user-agent")!]);
+        return new Response("ok");
+      }) as typeof fetch,
+    });
+    const call = (op: string) =>
+      host.forRun("r").bridge({ source: "spot", op, args: {} }, new AbortController().signal);
+    return { host, call, uas, logs, config };
+  };
+
+  test("contact UA only to the contact host, generic UA elsewhere, value redacted", async () => {
+    const { host, call, uas, logs, config } = make({ PLANESPOTTERS_CONTACT: CONTACT });
+    const r = await call("both");
+    expect(uas).toEqual([
+      ["api.spot.test", `${config.userAgent} contact: ${CONTACT}`],
+      ["other.test", config.userAgent],
+    ]);
+    expect(seen?.config).toBe(config);
+    expect(JSON.stringify(r)).not.toContain(CONTACT);
+    const err = await call("fail").catch((e: Error) => e);
+    expect((err as Error).message).toBe("rejected [REDACTED]");
+    for (const l of logs) expect(l).not.toContain(CONTACT);
+    expect(host.contact(spot)).toBe(true);
+    expect(host.contact(fake)).toBe(false);
+  });
+
+  test("unset contact refuses the contact host", async () => {
+    const { host, call, uas } = make({});
+    await expect(call("both")).rejects.toThrow("contact not configured");
+    expect(uas).toEqual([]);
+    expect(host.contact(spot)).toBe(false);
+  });
+
+  test("a contact under 6 chars or with CR/LF is rejected at startup without echoing it", () => {
+    for (const bad of ["abcde", "abcdef\nX: y", "abcdef\r"]) {
+      const err = (() => {
+        try {
+          make({ PLANESPOTTERS_CONTACT: bad });
+        } catch (e) {
+          return e as Error;
+        }
+      })();
+      expect(err?.message).toContain("PLANESPOTTERS_CONTACT");
+      expect(err?.message).not.toContain(bad);
+    }
+  });
+});
+
+describe("captions", () => {
+  const cap: Source = {
+    id: "cap",
+    description: "",
+    attribution: "Cap Ltd.",
+    rateLimit: { requests: 1000, perMs: 1000 },
+    ops: {
+      two: {
+        description: "",
+        signature: "",
+        args: z.strictObject({}),
+        async run(_a, ctx) {
+          const a = ctx.putImage(new Uint8Array(2), "image/png");
+          const b = ctx.putImage(new Uint8Array(2), "image/png");
+          return [
+            feature({ ref: a, caption: `line1\nline2 ${"x".repeat(5000)}` }),
+            feature({ ref: b }),
+            feature({ ref: "not-this-call", caption: "ignored" }),
+          ];
+        },
+      },
+      throws: {
+        description: "",
+        signature: "",
+        args: z.strictObject({}),
+        async run(_a, ctx) {
+          ctx.putImage(new Uint8Array(10), "image/png");
+          throw new Error("late failure");
+        },
+      },
+      hangs: {
+        description: "",
+        signature: "",
+        args: z.strictObject({}),
+        async run(_a, ctx) {
+          ctx.putImage(new Uint8Array(10), "image/png");
+          return new Promise<Feature[]>(() => {});
+        },
+      },
+    },
+  };
+  const make = (config: unknown = {}) => {
+    const c = configSchema.parse(config);
+    const host = createHost({
+      config: c,
+      sources: [cap, fake],
+      env: { FAKE_KEY: KEY },
+      log: () => {},
+    });
+    const run = host.forRun("r");
+    const call = (op: string, args: unknown = {}) =>
+      run.bridge(
+        { source: op === "img" ? "fake" : "cap", op, args },
+        new AbortController().signal,
+      ) as Promise<BridgeResult>;
+    return { host, run, call, config: c };
+  };
+
+  test("an op's caption is one capped line; a ref without one gets the attribution", async () => {
+    const { host, run, call, config } = make();
+    await call("two");
+    const [a, b] = run.imageRefs().map((r) => host.takeImage(r)!);
+    expect(a.caption).toMatch(/^line1 line2 x+$/);
+    expect(a.caption!.length).toBe(config.limits.errorBytes);
+    expect(b.caption).toBe("Cap Ltd.");
+  });
+
+  test("a call that puts an image then throws leaves no image, budget stays charged", async () => {
+    const { run, call } = make({ limits: { images: 1 } });
+    await expect(call("throws")).rejects.toThrow("late failure");
+    expect(run.imageRefs()).toEqual([]);
+    await expect(call("img", { n: 1 })).rejects.toThrow("image limit");
+  });
+
+  test("a call that puts an image then times out leaves no image, budget stays charged", async () => {
+    vi.useFakeTimers();
+    const { run, call, config } = make({ limits: { imageBytes: 15 } });
+    const p = call("hangs");
+    await vi.advanceTimersByTimeAsync(config.opTimeoutMs);
+    expect((await p).timedOut).toBe(true);
+    expect(run.imageRefs()).toEqual([]);
+    await expect(call("img", { n: 10 })).rejects.toThrow("image bytes");
   });
 });

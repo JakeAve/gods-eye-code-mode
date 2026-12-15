@@ -60,6 +60,47 @@ const limits = z
     path: ["cpuMs"],
   });
 
+const cameras = z
+  .strictObject({
+    // "~" is expanded at use, so the committed schema holds no user path.
+    cacheDir: z.string().min(1).default("~/.cache/gods-eye-code-mode"),
+    indexTtlMs: z.number().int().positive().max(604_800_000).default(86_400_000), // 7 days max
+    maxAgeMinutes: z.number().int().min(1).max(1440).default(30),
+    frameTimeoutMs: timeoutMs.default(8_000),
+    frameBytes: z
+      .number()
+      .int()
+      .positive()
+      .default(120 * 1024),
+    ffmpegPath: z.string().min(1).default("ffmpeg"),
+    ffmpegTimeoutMs: timeoutMs.default(7_000),
+    ffmpegMaxWidth: z.number().int().positive().default(768),
+  })
+  .refine((c) => c.ffmpegTimeoutMs <= c.frameTimeoutMs, {
+    message: "ffmpegTimeoutMs must not exceed frameTimeoutMs",
+    path: ["ffmpegTimeoutMs"],
+  });
+
+const imagery = z.strictObject({
+  maxBytes: z
+    .number()
+    .int()
+    .positive()
+    .default(200 * 1024),
+  worldviewSize: z.number().int().positive().default(512),
+  worldviewBlankBytes: z.number().int().nonnegative().default(3_000),
+  worldviewMaxProbes: z.number().int().positive().default(6),
+  photoWidth: z.number().int().positive().default(500),
+});
+
+const planespotters = z.strictObject({
+  // Name of the env var holding the contact; the value itself is never in config.
+  contactEnv: z
+    .string()
+    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+    .default("PLANESPOTTERS_CONTACT"),
+});
+
 export const configSchema = z.strictObject({
   runtime: z.literal("quickjs").default("quickjs"),
   // Generic on purpose: no project name or URL leaves the machine.
@@ -77,6 +118,9 @@ export const configSchema = z.strictObject({
       }),
     )
     .default({}),
+  cameras: cameras.prefault({}),
+  imagery: imagery.prefault({}),
+  planespotters: planespotters.prefault({}),
 });
 
 export type Config = z.infer<typeof configSchema>;

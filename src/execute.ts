@@ -11,7 +11,7 @@ export type ExecuteResult = {
   text: string;
   logs: string[];
   /** `data` is base64. */
-  images: { data: string; mimeType: string }[];
+  images: { data: string; mimeType: string; caption?: string }[];
 };
 
 const SUBSET =
@@ -61,7 +61,13 @@ export async function execute(
     const images = run.imageRefs().flatMap((ref) => {
       const img = host.takeImage(ref);
       return img
-        ? [{ data: Buffer.from(img.data).toString("base64"), mimeType: img.mimeType }]
+        ? [
+            {
+              data: Buffer.from(img.data).toString("base64"),
+              mimeType: img.mimeType,
+              ...(img.caption === undefined ? {} : { caption: img.caption }),
+            },
+          ]
         : [];
     });
     if (!r.ok) {

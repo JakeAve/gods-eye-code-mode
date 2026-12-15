@@ -169,8 +169,135 @@
         },
         "additionalProperties": false
       }
+    },
+    "cameras": {
+      "type": "object",
+      "properties": {
+        "cacheDir": {
+          "default": "~/.cache/gods-eye-code-mode",
+          "type": "string",
+          "minLength": 1
+        },
+        "indexTtlMs": {
+          "default": 86400000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 604800000
+        },
+        "maxAgeMinutes": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "frameTimeoutMs": {
+          "default": 8000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 300000
+        },
+        "frameBytes": {
+          "default": 122880,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ffmpegPath": {
+          "default": "ffmpeg",
+          "type": "string",
+          "minLength": 1
+        },
+        "ffmpegTimeoutMs": {
+          "default": 7000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 300000
+        },
+        "ffmpegMaxWidth": {
+          "default": 768,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "cacheDir",
+        "indexTtlMs",
+        "maxAgeMinutes",
+        "frameTimeoutMs",
+        "frameBytes",
+        "ffmpegPath",
+        "ffmpegTimeoutMs",
+        "ffmpegMaxWidth"
+      ],
+      "additionalProperties": false
+    },
+    "imagery": {
+      "type": "object",
+      "properties": {
+        "maxBytes": {
+          "default": 204800,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "worldviewSize": {
+          "default": 512,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "worldviewBlankBytes": {
+          "default": 3000,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "worldviewMaxProbes": {
+          "default": 6,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "photoWidth": {
+          "default": 500,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "maxBytes",
+        "worldviewSize",
+        "worldviewBlankBytes",
+        "worldviewMaxProbes",
+        "photoWidth"
+      ],
+      "additionalProperties": false
+    },
+    "planespotters": {
+      "type": "object",
+      "properties": {
+        "contactEnv": {
+          "default": "PLANESPOTTERS_CONTACT",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        }
+      },
+      "required": ["contactEnv"],
+      "additionalProperties": false
     }
   },
-  "required": ["runtime", "userAgent", "opTimeoutMs", "cacheTtlMs", "limits", "sources"],
+  "required": [
+    "runtime",
+    "userAgent",
+    "opTimeoutMs",
+    "cacheTtlMs",
+    "limits",
+    "sources",
+    "cameras",
+    "imagery",
+    "planespotters"
+  ],
   "additionalProperties": false
 }
