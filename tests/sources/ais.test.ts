@@ -204,7 +204,7 @@ test("an error before any data with an empty cache rejects without the key", asy
 
 test("concurrent vessels calls are bounded by concurrentFetches", async () => {
   const config = configSchema.parse({
-    ais: { windowMs: 1_000 },
+    ais: { windowMs: 3_000 },
     limits: { concurrentFetches: 1 },
     sources: { ais: { cacheTtlMs: 0 } },
   });

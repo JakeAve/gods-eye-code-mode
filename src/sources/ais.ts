@@ -58,7 +58,7 @@ export const ais: Source = {
   id: "ais",
   description: "Live ship positions (AIS) in a bounding box, from AISStream.",
   attribution: "AIS data from AISStream.io",
-  // None published; AISStream asks for one connection at a time.
+  // None published.
   rateLimit: { requests: 1, perMs: 1000 },
   keyEnv: "AISSTREAM_API_KEY",
   ops: {
