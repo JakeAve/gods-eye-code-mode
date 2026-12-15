@@ -1,13 +1,8 @@
 import { z } from "zod";
-import type { Feature, Source } from "./types.ts";
+import { bboxSchema, type Feature, type Source } from "./types.ts";
 
 const args = z.strictObject({
-  bbox: z.tuple([
-    z.number().min(-180).max(180),
-    z.number().min(-90).max(90),
-    z.number().min(-180).max(180),
-    z.number().min(-90).max(90),
-  ]),
+  bbox: bboxSchema,
   source: z.enum(["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "MODIS_NRT"]).default("VIIRS_NOAA20_NRT"),
   // FIRMS area API accepts a day range of 1 to 5.
   days: z.number().int().min(1).max(5).default(1),
@@ -37,7 +32,7 @@ export const firms: Source = {
       description:
         "Fire hotspots in bbox [west, south, east, north] over the last `days` (1 to 5).",
       signature:
-        'firms.hotspots(args: { bbox: [west: number, south: number, east: number, north: number]; source?: "VIIRS_NOAA20_NRT" | "VIIRS_NOAA21_NRT" | "MODIS_NRT"; days?: number }): Promise<BridgeResult> // Point features; properties: { acq_date, acq_time, satellite, confidence, frp, daynight, brightness or bright_ti4, ... }',
+        'firms.hotspots(args: { bbox: [west: number, south: number, east: number, north: number]; source?: "VIIRS_NOAA20_NRT" | "VIIRS_NOAA21_NRT" | "MODIS_NRT"; days?: number }): Promise<BridgeResult> // Point features; properties: { title, time (ISO UTC), acq_date, acq_time, satellite, confidence, frp, daynight, brightness or bright_ti4, ... }',
       args,
       async run(a: z.infer<typeof args>, ctx) {
         if (!ctx.key) throw new Error("not configured: FIRMS_MAP_KEY");
@@ -59,10 +54,18 @@ export const firms: Source = {
               props[k] = TEXT.has(k) || v === "" || !Number.isFinite(Number(v)) ? v : Number(v);
           });
           const { latitude, longitude, ...rest } = props;
+          // Both are TEXT columns. acq_time is HHMM UTC, but the live API drops leading zeros ("956").
+          const date = (props.acq_date as string | undefined) ?? "";
+          const hhmm = ((props.acq_time as string | undefined) ?? "").padStart(4, "0");
+          const ms = Date.parse(`${date}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}:00Z`);
           return {
             type: "Feature",
             geometry: { type: "Point", coordinates: [longitude, latitude] },
-            properties: rest,
+            properties: {
+              title: "Fire hotspot",
+              time: Number.isNaN(ms) ? null : new Date(ms).toISOString(),
+              ...rest,
+            },
           };
         });
       },

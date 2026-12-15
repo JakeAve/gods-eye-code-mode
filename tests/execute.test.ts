@@ -8,6 +8,7 @@ import { createQuickjsRuntime } from "../src/runtime/quickjs.ts";
 import { executeContent } from "../src/server.ts";
 import { sources as real } from "../src/sources/index.ts";
 import type { Source } from "../src/sources/types.ts";
+import { briefScript } from "./stub.ts";
 
 const KEY = "fk/AB+12=";
 const runtime = createQuickjsRuntime();
@@ -208,4 +209,111 @@ test("concurrent executes keep separate call counts", async () => {
   expect(b).toMatchObject({ ok: true, text: "3" });
   expect(c.ok).toBe(false);
   expect(c.text).toContain("bridge call limit 3 reached");
+});
+
+const BRIEF_KEYS = [
+  "adsb",
+  "ais",
+  "eonet",
+  "firms",
+  "gdacs",
+  "news",
+  "nifc",
+  "nws",
+  "openmeteo",
+  "photon",
+  "usgs",
+];
+
+/** Runs docs/brief.md offline; photon and nws answer as given, adsb never answers. */
+async function runBrief(
+  script: string,
+  photon: () => Response,
+  nws: () => Response,
+): Promise<{ r: Awaited<ReturnType<typeof execute>>; urls: URL[] }> {
+  const config = configSchema.parse({ sources: { adsb: { timeoutMs: 50 } } });
+  const json = (v: unknown) => Response.json(v);
+  const urls: URL[] = [];
+  const host = createHost({
+    config,
+    sources: real,
+    env: {},
+    log: () => {},
+    fetch: (async (input: URL, init?: RequestInit) => {
+      const u = new URL(input);
+      urls.push(u);
+      switch (u.host) {
+        case "photon.komoot.io":
+          return photon();
+        case "api.open-meteo.com":
+        case "air-quality-api.open-meteo.com":
+          return json({ current: { time: "2026-12-14T12:00", temperature_2m: 10 } });
+        case "api.weather.gov":
+          return nws();
+        case "api.adsb.lol":
+          return new Promise<Response>((_, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          );
+        case "news.google.com":
+          return new Response("<rss><channel></channel></rss>");
+        case "earthquake.usgs.gov":
+        case "services3.arcgis.com":
+        case "www.gdacs.org":
+        case "eonet.gsfc.nasa.gov":
+          return json({ features: [] });
+      }
+      throw new Error(`unexpected fetch ${u.host}`);
+    }) as typeof fetch,
+  });
+  const r = await execute(script, {
+    runtime,
+    host,
+    config,
+    prelude: buildPrelude(real),
+    log: () => {},
+  });
+  return { r, urls };
+}
+
+test("the documented brief degrades per source", async () => {
+  const { r, urls } = await runBrief(
+    briefScript("Paradise, California"),
+    () =>
+      Response.json({
+        features: [
+          {
+            geometry: { type: "Point", coordinates: [-121.6, 39.76] },
+            properties: { name: "Paradise", state: "California", country: "United States" },
+          },
+        ],
+      }),
+    () => new Response("not found", { status: 404 }),
+  );
+  expect(r.ok).toBe(true);
+  const { sources } = JSON.parse(r.text);
+  expect(Object.keys(sources).sort()).toEqual(BRIEF_KEYS);
+  for (const id of ["nws", "firms", "ais"]) expect(sources[id].error).toBeTruthy();
+  expect(sources.adsb).toMatchObject({ ok: true, n: 0, timedOut: true });
+  for (const id of ["photon", "openmeteo", "usgs", "nifc", "gdacs", "eonet", "news"])
+    expect(sources[id].n).toBeGreaterThanOrEqual(0);
+  expect(sources.openmeteo.n).toBe(1);
+  const q = urls.find((u) => u.host === "news.google.com")!.searchParams.get("q");
+  expect(q).toBe("Paradise, California, United States when:1d");
+});
+
+test("the brief runs at an ocean point with no geocoder name and a failing geocoder", async () => {
+  const script = briefScript("x")
+    .replace('const PLACE = "x";', "const PLACE = null;")
+    .replace("const POINT = null;", "const POINT = { lat: -40, lon: -120 };");
+  for (const photon of [
+    () => Response.json({ features: [] }),
+    () => new Response("busy", { status: 429 }),
+  ]) {
+    const { r } = await runBrief(script, photon, () => new Response("bad", { status: 400 }));
+    expect(r.ok).toBe(true);
+    const out = JSON.parse(r.text);
+    expect(Object.keys(out.sources).sort()).toEqual(BRIEF_KEYS);
+    expect(out.place).toMatchObject({ label: "news", lat: -40, lon: -120 });
+    expect(out.sources.nws.error).toBeTruthy();
+  }
 });

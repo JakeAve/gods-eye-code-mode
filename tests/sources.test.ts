@@ -1,25 +1,13 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { configSchema } from "../src/config.ts";
+import { ais } from "../src/sources/ais.ts";
+import { eonet } from "../src/sources/eonet.ts";
 import { firms } from "../src/sources/firms.ts";
 import { sources } from "../src/sources/index.ts";
-import type { OpContext } from "../src/sources/types.ts";
+import { nifc } from "../src/sources/nifc.ts";
 import { usgs } from "../src/sources/usgs.ts";
+import { expectContract, stubCtx } from "./stub.ts";
 
-function stub(body: string, key?: string) {
-  const urls: URL[] = [];
-  const ctx: OpContext = {
-    fetch: async (url) => {
-      urls.push(url);
-      return new Response(body);
-    },
-    key,
-    signal: new AbortController().signal,
-    putImage: () => "",
-    addSecret: () => {},
-    config: configSchema.parse({}),
-  };
-  return { ctx, urls };
-}
+const stub = (body: string, key?: string) => stubCtx(() => new Response(body), { key });
 
 afterEach(() => vi.useRealTimers());
 
@@ -33,7 +21,7 @@ test("usgs builds the FDSN URL and maps features", async () => {
         properties: {
           mag: 4.1,
           place: "X",
-          time: 1,
+          time: 1_765_713_600_000,
           url: "u",
           tsunami: 0,
           title: "M 4.1",
@@ -70,7 +58,7 @@ test("usgs builds the FDSN URL and maps features", async () => {
       properties: {
         mag: 4.1,
         place: "X",
-        time: 1,
+        time: "2025-12-14T12:00:00.000Z",
         url: "u",
         tsunami: 0,
         depthKm: 8.2,
@@ -78,26 +66,33 @@ test("usgs builds the FDSN URL and maps features", async () => {
       },
     },
   ]);
+  expectContract(out);
 });
 
 test("firms puts the key in the path and parses CSV", async () => {
   const csv =
     "latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,instrument,confidence,version,bright_ti5,frp,daynight\n" +
-    "34.5,-118.2,330.1,0.4,0.4,2026-12-14,0042,N20,VIIRS,n,2.0NRT,290.2,5.5,N\n";
+    "34.5,-118.2,330.1,0.4,0.4,2026-12-14,0042,N20,VIIRS,n,2.0NRT,290.2,5.5,N\n" +
+    "34.6,-118.3,331.0,0.4,0.4,2026-12-14,956,N20,VIIRS,h,2.0NRT,291.0,7.1,D\n";
   const { ctx, urls } = stub(csv, "KEY123");
   const args = firms.ops.hotspots!.args.parse({ bbox: [-119, 34, -118, 35], days: 2 });
   const out = await firms.ops.hotspots!.run(args, ctx);
   expect(urls[0]!.href).toBe(
     "https://firms.modaps.eosdis.nasa.gov/api/area/csv/KEY123/VIIRS_NOAA20_NRT/-119,34,-118,35/2",
   );
-  expect(out).toHaveLength(1);
+  expect(out).toHaveLength(2);
   expect(out[0]!.geometry).toEqual({ type: "Point", coordinates: [-118.2, 34.5] });
   expect(out[0]!.properties).toMatchObject({
+    title: "Fire hotspot",
+    time: "2026-12-14T00:42:00.000Z",
+    acq_date: "2026-12-14",
     acq_time: "0042",
     confidence: "n",
     frp: 5.5,
     bright_ti4: 330.1,
   });
+  expect(out[1]!.properties).toMatchObject({ time: "2026-12-14T09:56:00.000Z", acq_time: "956" });
+  expectContract(out);
 });
 
 test("firms rejects a missing key and a non-CSV body", async () => {
@@ -120,13 +115,21 @@ test("arg schemas reject bad input", () => {
   expect(h.safeParse({ bbox: [0, 0, 1, 91] }).success).toBe(false);
   expect(h.safeParse({ bbox: [0, 0, 1, 1], days: 6 }).success).toBe(false);
   expect(h.safeParse({ bbox: [0, 0, 1, 1], extra: 1 }).success).toBe(false);
+  for (const op of [h, ais.ops.vessels!.args, eonet.ops.events!.args, nifc.ops.perimeters!.args]) {
+    expect(op.safeParse({ bbox: [170, 0, -170, 1] }).success).toBe(false); // west > east
+    expect(op.safeParse({ bbox: [0, 1, 1, 0] }).success).toBe(false); // south > north
+  }
 });
 
-test("index contains usgs, firms and the show-me sources", () => {
-  expect(sources.map((s) => s.id)).toEqual(
+test("index contains every source once", () => {
+  const ids = sources.map((s) => s.id);
+  expect(ids).toEqual(
     expect.arrayContaining([
       "usgs",
       "firms",
+      "photon",
+      "news",
+      "ais",
       "caltrans",
       "wsdot",
       "drivebc",
@@ -138,4 +141,5 @@ test("index contains usgs, firms and the show-me sources", () => {
       "aircraft",
     ]),
   );
+  expect(new Set(ids).size).toBe(ids.length);
 });

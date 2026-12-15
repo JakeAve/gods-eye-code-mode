@@ -11,7 +11,7 @@ const deps = (env: Record<string, string> = {}) => ({
   host: createHost({ config: configSchema.parse({}), sources, env, log: () => {} }),
 });
 
-test('search("") lists both real sources with signatures; firms unconfigured without its key', () => {
+test('search("") lists real sources with signatures; firms unconfigured without its key', () => {
   const r = search("", deps());
   expect(r.map((x) => `${x.source}.${x.op}`)).toEqual(
     expect.arrayContaining(["usgs.query", "firms.hotspots"]),
@@ -23,9 +23,9 @@ test('search("") lists both real sources with signatures; firms unconfigured wit
   }
   expect(r.find((x) => x.source === "usgs")!.configured).toBe(true);
   expect(r.find((x) => x.source === "firms")!.configured).toBe(false);
-  expect(
-    search("", deps({ FIRMS_MAP_KEY: "k" })).find((x) => x.source === "firms")!.configured,
-  ).toBe(true);
+  const keyed = search("", deps({ FIRMS_MAP_KEY: "k", AISSTREAM_API_KEY: "k" }));
+  for (const id of ["firms", "ais"])
+    expect(keyed.find((x) => x.source === id)!.configured).toBe(true);
   expect(r.some((x) => "contact" in x && x.source === "usgs")).toBe(false);
 });
 

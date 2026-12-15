@@ -107,27 +107,55 @@ const planespotters = z.strictObject({
     .default("PLANESPOTTERS_CONTACT"),
 });
 
-export const configSchema = z.strictObject({
-  runtime: z.literal("quickjs").default("quickjs"),
-  // Generic on purpose: no project name or URL leaves the machine.
-  userAgent: z.string().min(1).default("Mozilla/5.0 (compatible; data-client)"),
-  opTimeoutMs: timeoutMs.default(20_000),
-  cacheTtlMs: z.number().int().nonnegative().default(60_000),
-  limits: limits.prefault({}),
-  sources: z
-    .record(
-      z.string(),
-      z.strictObject({
-        timeoutMs: timeoutMs.optional(),
-        cacheTtlMs: z.number().int().nonnegative().optional(),
-        rateLimit: rateLimit.optional(),
-      }),
-    )
-    .default({}),
-  cameras: cameras.prefault({}),
-  imagery: imagery.prefault({}),
-  planespotters: planespotters.prefault({}),
+const ais = z.strictObject({
+  // How long one ais call listens to the stream; must fit inside the op timeout and wall clock.
+  windowMs: z.number().int().min(1_000).max(60_000).default(10_000),
+  positionTtlMs: z.number().int().positive().default(900_000),
+  maxVessels: z.number().int().positive().max(10_000).default(1000),
 });
+
+const gdacs = z.strictObject({
+  listTtlMs: z.number().int().positive().default(900_000),
+  // Look-back of the event list request; a wider window makes GDACS much slower.
+  windowDays: z.number().int().min(1).max(365).default(14),
+});
+
+// Slack between the AIS window closing and the op timing out.
+const AIS_MARGIN_MS = 2_000;
+
+export const configSchema = z
+  .strictObject({
+    runtime: z.literal("quickjs").default("quickjs"),
+    // Generic on purpose: no project name or URL leaves the machine.
+    userAgent: z.string().min(1).default("Mozilla/5.0 (compatible; data-client)"),
+    opTimeoutMs: timeoutMs.default(20_000),
+    cacheTtlMs: z.number().int().nonnegative().default(60_000),
+    limits: limits.prefault({}),
+    sources: z
+      .record(
+        z.string(),
+        z.strictObject({
+          timeoutMs: timeoutMs.optional(),
+          cacheTtlMs: z.number().int().nonnegative().optional(),
+          rateLimit: rateLimit.optional(),
+        }),
+      )
+      .default({}),
+    cameras: cameras.prefault({}),
+    imagery: imagery.prefault({}),
+    planespotters: planespotters.prefault({}),
+    ais: ais.prefault({}),
+    gdacs: gdacs.prefault({}),
+  })
+  .refine(
+    (c) =>
+      c.ais.windowMs + AIS_MARGIN_MS <= (c.sources.ais?.timeoutMs ?? c.opTimeoutMs) &&
+      c.ais.windowMs + AIS_MARGIN_MS <= c.limits.wallClockMs,
+    {
+      message: "ais.windowMs + 2000 must fit within the ais op timeout and limits.wallClockMs",
+      path: ["ais", "windowMs"],
+    },
+  );
 
 export type Config = z.infer<typeof configSchema>;
 

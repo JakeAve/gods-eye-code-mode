@@ -40,7 +40,7 @@ export function createServer(deps: {
     "execute",
     {
       description:
-        "Run TypeScript (erasable types only, no imports) in a sandbox. Source ids (e.g. usgs, firms) are globals whose ops return Promise<BridgeResult>; use Promise.all to call several at once, filter in code, and `return` the value. Use `search` for signatures." +
+        "Run TypeScript (erasable types only, no imports) in a sandbox. Source ids (e.g. photon to geocode a place, then usgs, nws, news) are globals whose ops return Promise<BridgeResult>; use Promise.all or Promise.allSettled to call several at once, filter in code, and `return` the value. Call `search` first for every source and its signatures." +
         " To show a place: worldview.snapshot twice (dates ~10 days apart) for a before/after pair first, then `near` on every camera source (caltrans, wsdot, drivebc, tfl, deldot) in Promise.all, sort by distanceKm, then in up to 3 rounds take the next (4 - frames so far) nearest ids, group them by provider and call `frames` for each group, so a dropped camera is replaced by the next nearest; at most 4 frames in total. Images come back captioned with attribution and capture time.",
       inputSchema: z.object({ code: z.string() }),
     },
