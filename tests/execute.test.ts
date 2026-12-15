@@ -244,7 +244,19 @@ test("the documented brief degrades per source", async () => {
   });
   expect(r.ok).toBe(true);
   const { sources } = JSON.parse(r.text);
-  expect(Object.keys(sources).sort()).toEqual(real.map((s) => s.id).sort());
+  expect(Object.keys(sources).sort()).toEqual([
+    "adsb",
+    "ais",
+    "eonet",
+    "firms",
+    "gdacs",
+    "news",
+    "nifc",
+    "nws",
+    "openmeteo",
+    "photon",
+    "usgs",
+  ]);
   for (const id of ["nws", "firms", "ais"]) expect(sources[id].error).toBeTruthy();
   expect(sources.adsb).toMatchObject({ ok: true, n: 0, timedOut: true });
   for (const id of ["photon", "openmeteo", "usgs", "nifc", "gdacs", "eonet", "news"])

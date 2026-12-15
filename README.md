@@ -20,7 +20,7 @@ Without a key, that source reports `not configured: <KEY>` and the rest keep wor
 
 ## Example: "what's happening here?"
 
-[`docs/brief.md`](docs/brief.md) is a complete `execute` script: it geocodes a place, asks every source at once, and returns a short summary per source. Calling `ais` keeps the stream open for up to `ais.windowMs` (default 10 s), so every brief that calls it takes at least that long.
+[`docs/brief.md`](docs/brief.md) is a complete `execute` script: it geocodes a place, asks every source at once, and returns a short summary per source. Calling `ais` keeps the stream open for up to `ais.windowMs` (default 10 s), which adds up to that much to every brief that calls it.
 
 For clients outside this repo (e.g. Claude Desktop), use an absolute bin path and Node's `--env-file` flag pointing at a key file you keep outside git, instead of an inline key:
 

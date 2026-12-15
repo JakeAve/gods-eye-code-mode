@@ -54,7 +54,7 @@ const calls = {
   eonet: eonet.events({ bbox, days }),
   adsb: adsb.aircraft({ ...center, radiusKm: Math.min(463, RADIUS_KM) }),
   ais: ais.vessels({ bbox }),
-  news: news.search({ query: label, days, limit: 10 }),
+  news: news.search({ query: label, days: Math.min(30, days), limit: 10 }),
 };
 const keys = Object.keys(calls);
 const settled = await Promise.allSettled(Object.values(calls));
