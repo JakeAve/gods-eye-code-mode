@@ -235,6 +235,7 @@ export function createHost(deps: {
           key,
           signal: ac.signal,
           addSecret,
+          config,
           putImage(bytes, mimeType) {
             if (settled || released) throw new Error("call already finished");
             if (refs.length >= limits.images)

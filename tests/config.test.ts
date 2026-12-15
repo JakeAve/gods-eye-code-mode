@@ -26,6 +26,27 @@ test("defaults parse", () => {
   expect(c.limits.wallClockMs).toBe(60_000);
   expect(c.limits.redirects).toBe(3);
   expect(c.sources).toEqual({});
+  expect(c.ais).toEqual({ windowMs: 10_000, positionTtlMs: 900_000, maxVessels: 1000 });
+  expect(c.gdacs).toEqual({ listTtlMs: 900_000 });
+});
+
+test("ais.windowMs must leave 2 s inside the ais op timeout and the wall clock", () => {
+  const issue = (json: unknown) => configSchema.safeParse(json).error?.issues[0]?.path;
+  expect(issue({ ais: { windowMs: 19_000 } })).toEqual(["ais", "windowMs"]);
+  expect(
+    configSchema.parse({ ais: { windowMs: 19_000 }, sources: { ais: { timeoutMs: 30_000 } } }).ais
+      .windowMs,
+  ).toBe(19_000);
+  expect(issue({ limits: { wallClockMs: 10_000, cpuMs: 5_000 } })).toEqual(["ais", "windowMs"]);
+  for (const bad of [
+    { ais: { windowMs: 999 } },
+    { ais: { windowMs: 60_001 } },
+    { ais: { maxVessels: 10_001 } },
+    { ais: { nope: 1 } },
+    { gdacs: { listTtlMs: 0 } },
+  ]) {
+    expect(() => configSchema.parse(bad)).toThrow();
+  }
 });
 
 test("override merges and keeps the rest", () => {

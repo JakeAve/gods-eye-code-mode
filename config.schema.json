@@ -169,8 +169,55 @@
         },
         "additionalProperties": false
       }
+    },
+    "ais": {
+      "type": "object",
+      "properties": {
+        "windowMs": {
+          "default": 10000,
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000
+        },
+        "positionTtlMs": {
+          "default": 900000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxVessels": {
+          "default": 1000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": ["windowMs", "positionTtlMs", "maxVessels"],
+      "additionalProperties": false
+    },
+    "gdacs": {
+      "type": "object",
+      "properties": {
+        "listTtlMs": {
+          "default": 900000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["listTtlMs"],
+      "additionalProperties": false
     }
   },
-  "required": ["runtime", "userAgent", "opTimeoutMs", "cacheTtlMs", "limits", "sources"],
+  "required": [
+    "runtime",
+    "userAgent",
+    "opTimeoutMs",
+    "cacheTtlMs",
+    "limits",
+    "sources",
+    "ais",
+    "gdacs"
+  ],
   "additionalProperties": false
 }

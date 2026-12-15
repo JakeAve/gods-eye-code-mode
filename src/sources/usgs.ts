@@ -24,7 +24,7 @@ export const usgs: Source = {
     query: {
       description: "Earthquakes within radiusKm of a point in the last sinceHours, newest first.",
       signature:
-        "usgs.query(args: { lat: number; lon: number; radiusKm: number; sinceHours?: number; minMagnitude?: number; limit?: number }): Promise<BridgeResult> // Point features; properties: { mag, place, time (ms epoch), url, tsunami, depthKm, title }",
+        "usgs.query(args: { lat: number; lon: number; radiusKm: number; sinceHours?: number; minMagnitude?: number; limit?: number }): Promise<BridgeResult> // Point features; properties: { mag, place, time (ISO UTC), url, tsunami, depthKm, title }",
       args,
       async run(a: z.infer<typeof args>, ctx) {
         const url = new URL("https://earthquake.usgs.gov/fdsnws/event/1/query");
@@ -49,11 +49,11 @@ export const usgs: Source = {
             properties: {
               mag: props.mag,
               place: props.place,
-              time: props.time,
+              time: typeof props.time === "number" ? new Date(props.time).toISOString() : null,
               url: props.url,
               tsunami: props.tsunami,
               depthKm: coords?.coordinates?.[2],
-              title: props.title,
+              title: typeof props.title === "string" ? props.title : "Earthquake",
             },
           };
         });

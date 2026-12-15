@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Config } from "../config.ts";
 
 export type RateLimit = { requests: number; perMs: number };
 
@@ -14,6 +15,7 @@ export interface OpContext {
   signal: AbortSignal;
   putImage(bytes: Uint8Array, mimeType: string): string;
   addSecret(value: string): void;
+  config: Config;
 }
 
 export interface Op {
