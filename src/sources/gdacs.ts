@@ -68,7 +68,10 @@ export const gdacs: Source = {
             type: "Feature",
             geometry: f.geometry,
             properties: {
-              title: String(p.name || p.description || p.eventtype || "GDACS event"),
+              title:
+                [p.name, p.description, p.eventtype].find(
+                  (x): x is string => typeof x === "string" && x !== "",
+                ) ?? "GDACS event",
               time: utc(p.fromdate),
               url: link?.report,
               kind: p.eventtype,
