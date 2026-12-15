@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "gods-eye-code-mode": {
+      "command": "node",
+      "args": ["dist/bin.mjs"],
+      "env": { "FIRMS_MAP_KEY": "${FIRMS_MAP_KEY:-}" }
+    }
+  }
+}

@@ -182,6 +182,13 @@ describe("validation", () => {
     expect(host.configured(tight)).toBe(true);
   });
 
+  test("empty key counts as not configured", async () => {
+    const { call, fetched, host } = setup({ env: { FAKE_KEY: "" } });
+    await expect(call("fake", "get", { path: "x" })).rejects.toThrow("not configured: FAKE_KEY");
+    expect(fetched).toHaveLength(0);
+    expect(host.configured(fake)).toBe(false);
+  });
+
   test("unknown source, unknown op and URL-shaped args are rejected without a fetch", async () => {
     const { call, fetched } = setup();
     await expect(call("nope", "get", { path: "x" })).rejects.toThrow("unknown source");
