@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Config } from "../config.ts";
 
 export type RateLimit = { requests: number; perMs: number };
 
@@ -14,6 +15,7 @@ export interface OpContext {
   signal: AbortSignal;
   putImage(bytes: Uint8Array, mimeType: string): string;
   addSecret(value: string): void;
+  config: Config;
 }
 
 export interface Op {
@@ -32,6 +34,8 @@ export interface Source {
   /** The provider's published limit; config may tighten it, never loosen it. */
   rateLimit: RateLimit;
   keyEnv?: string;
+  /** Requests to exactly this host (https) carry the contact UA; refused when it is unset. */
+  contactHost?: string;
   ops: Record<string, Op>;
 }
 

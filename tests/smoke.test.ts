@@ -42,9 +42,9 @@ describe.skipIf(!hasBin)("built bin, offline", () => {
       const found = JSON.parse(
         text(await client.callTool({ name: "search", arguments: { query: "" } })),
       );
-      expect(new Set(found.map((f: { source: string }) => f.source))).toEqual(
-        new Set(["usgs", "firms"]),
-      );
+      const ids = new Set(found.map((f: { source: string }) => f.source));
+      for (const id of ["usgs", "firms", "wsdot", "worldview", "aircraft"])
+        expect(ids).toContain(id);
 
       const r = await client.callTool({ name: "execute", arguments: { code: "return 1 + 1" } });
       expect(r.isError).toBeFalsy();

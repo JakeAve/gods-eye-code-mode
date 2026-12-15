@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createHost } from "./bridge.ts";
 import type { Config } from "./config.ts";
-import { execute } from "./execute.ts";
+import { execute, type ExecuteResult } from "./execute.ts";
 import { buildPrelude } from "./prelude.ts";
 import { createQuickjsRuntime } from "./runtime/quickjs.ts";
 import type { Runtime } from "./runtime/types.ts";
@@ -40,20 +40,29 @@ export function createServer(deps: {
     "execute",
     {
       description:
-        "Run TypeScript (erasable types only, no imports) in a sandbox. Source ids (e.g. usgs, firms) are globals whose ops return Promise<BridgeResult>; use Promise.all to call several at once, filter in code, and `return` the value. Use `search` for signatures.",
+        "Run TypeScript (erasable types only, no imports) in a sandbox. Source ids (e.g. usgs, firms) are globals whose ops return Promise<BridgeResult>; use Promise.all to call several at once, filter in code, and `return` the value. Use `search` for signatures." +
+        " To show a place: worldview.snapshot twice (dates ~10 days apart) for a before/after pair first, then `near` on every camera source (caltrans, wsdot, drivebc, tfl, deldot) in Promise.all, sort by distanceKm, then in up to 3 rounds take the next (4 - frames so far) nearest ids, group them by provider and call `frames` for each group, so a dropped camera is replaced by the next nearest; at most 4 frames in total. Images come back captioned with attribution and capture time.",
       inputSchema: z.object({ code: z.string() }),
     },
     async ({ code }) => {
       const r = await execute(code, { runtime, host, config, prelude, log });
-      const content: (
-        | { type: "text"; text: string }
-        | { type: "image"; data: string; mimeType: string }
-      )[] = [{ type: "text", text: r.text }];
-      if (r.logs.length) content.push({ type: "text", text: `logs:\n${r.logs.join("\n")}` });
-      for (const i of r.images) content.push({ type: "image", data: i.data, mimeType: i.mimeType });
-      return { content, isError: !r.ok };
+      return { content: executeContent(r), isError: !r.ok };
     },
   );
 
   return server;
+}
+
+/** MCP content for an execute result; each image's caption is a text block right before it. */
+export function executeContent(r: ExecuteResult) {
+  const content: (
+    | { type: "text"; text: string }
+    | { type: "image"; data: string; mimeType: string }
+  )[] = [{ type: "text", text: r.text }];
+  if (r.logs.length) content.push({ type: "text", text: `logs:\n${r.logs.join("\n")}` });
+  for (const i of r.images) {
+    if (i.caption !== undefined) content.push({ type: "text", text: i.caption });
+    content.push({ type: "image", data: i.data, mimeType: i.mimeType });
+  }
+  return content;
 }
