@@ -71,6 +71,9 @@ const gdacs = z.strictObject({
   listTtlMs: z.number().int().positive().default(900_000),
   // Look-back of the event list request; a wider window makes GDACS much slower.
   windowDays: z.number().int().min(1).max(365).default(14),
+  // GDACS often needs 10-30 s even with the window, over opTimeoutMs; a timed-out call
+  // leaves the memo empty, so give it room. config.sources.gdacs.timeoutMs still wins.
+  timeoutMs: timeoutMs.default(45_000),
 });
 
 // Slack between the AIS window closing and the op timing out.
@@ -130,7 +133,7 @@ export function resolveSource(
     throw new Error(`config.sources.${source.id}.rateLimit is looser than the published limit`);
   }
   return {
-    timeoutMs: o.timeoutMs ?? config.opTimeoutMs,
+    timeoutMs: o.timeoutMs ?? (source.id === "gdacs" ? config.gdacs.timeoutMs : config.opTimeoutMs),
     cacheTtlMs: o.cacheTtlMs ?? config.cacheTtlMs,
     rateLimit,
   };

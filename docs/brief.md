@@ -15,7 +15,8 @@ Each source comes back as `{ ok, n, timedOut, top3 }` or `{ error }`. A slow sou
 `timedOut: true` with no features, not an error. A missing key (`firms`, `ais`) or a
 US-only source (`nws`, `nifc`) outside the US shows up as an error or an empty list; the
 rest of the brief still returns. Calling `ais` adds up to `ais.windowMs` (default 10 s)
-to the run.
+to the run, and a first `gdacs` call can take up to `gdacs.timeoutMs` (default 45 s);
+later ones reuse its list for 15 minutes.
 
 ```js
 const PLACE = "Paradise, California";

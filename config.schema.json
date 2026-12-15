@@ -209,9 +209,15 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 365
+        },
+        "timeoutMs": {
+          "default": 45000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 300000
         }
       },
-      "required": ["listTtlMs", "windowDays"],
+      "required": ["listTtlMs", "windowDays", "timeoutMs"],
       "additionalProperties": false
     }
   },

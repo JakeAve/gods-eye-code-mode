@@ -31,7 +31,8 @@ export const eonet: Source = {
         if (!res.ok) throw new Error(`eonet: HTTP ${res.status}`);
         // Served as application/rss+xml but the body is JSON.
         const body = (await res.json()) as { features?: Feature[] };
-        return (body.features ?? []).map((f) => {
+        // The geojson endpoint ignores `limit`, so cap here.
+        return (body.features ?? []).slice(0, a.limit).map((f) => {
           const p = f.properties ?? {};
           const cats = p.categories as { title?: string }[] | undefined;
           const t = typeof p.date === "string" ? new Date(p.date) : undefined;

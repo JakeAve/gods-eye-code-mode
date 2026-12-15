@@ -43,3 +43,13 @@ test("eonet sends bbox as minLon,maxLat,maxLon,minLat and maps features", async 
   });
   expectContract(out);
 });
+
+test("eonet caps features at limit, which the endpoint ignores", async () => {
+  const f = { type: "Feature", geometry: null, properties: { title: "E" } };
+  const { ctx } = stubCtx(() => Response.json({ features: [f, f, f] }));
+  const out = await eonet.ops.events.run(
+    eonet.ops.events.args.parse({ bbox: [0, 0, 1, 1], limit: 2 }),
+    ctx,
+  );
+  expect(out).toHaveLength(2);
+});

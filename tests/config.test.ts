@@ -27,7 +27,7 @@ test("defaults parse", () => {
   expect(c.limits.redirects).toBe(3);
   expect(c.sources).toEqual({});
   expect(c.ais).toEqual({ windowMs: 10_000, positionTtlMs: 900_000, maxVessels: 1000 });
-  expect(c.gdacs).toEqual({ listTtlMs: 900_000, windowDays: 14 });
+  expect(c.gdacs).toEqual({ listTtlMs: 900_000, windowDays: 14, timeoutMs: 45_000 });
 });
 
 test("ais.windowMs must leave 2 s inside the ais op timeout and the wall clock", () => {
@@ -84,6 +84,14 @@ test("a looser source rate limit is rejected, a tighter one kept", () => {
     cacheTtlMs: 60_000,
     rateLimit: source.rateLimit,
   });
+});
+
+test("gdacs gets its own default timeout; a sources override still wins", () => {
+  const g = { ...source, id: "gdacs" };
+  expect(resolveSource(configSchema.parse({}), g).timeoutMs).toBe(45_000);
+  const o = configSchema.parse({ sources: { gdacs: { timeoutMs: 5_000 }, x: {} } });
+  expect(resolveSource(o, g).timeoutMs).toBe(5_000);
+  expect(resolveSource(configSchema.parse({ sources: { x: {} } }), g).timeoutMs).toBe(45_000);
 });
 
 test("config.schema.json is current", () => {
