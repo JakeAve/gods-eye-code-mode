@@ -18,7 +18,7 @@
     "test": "vp test",
     "check": "vp check",
     "prepublishOnly": "vp run build",
-    "prepare": "vp config",
+    "prepare": "vp config && node scripts/link-env.mjs",
     "fix": "vp check --fix",
     "config:schema": "node scripts/config-schema.ts"
   },
