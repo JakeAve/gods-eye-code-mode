@@ -3,14 +3,23 @@ import { sniffImage } from "../image.ts";
 
 const present = new Map<string, Promise<boolean>>();
 
-/** Whether `<path> -version` runs; any spawn error (ENOENT) means absent. Memoized per path. */
-export function hasFfmpeg(path: string): Promise<boolean> {
+/** Whether `<path> -version` runs; any spawn error (ENOENT) means absent. Memoized per path, except a timeout. */
+export function hasFfmpeg(path: string, timeoutMs: number): Promise<boolean> {
   let p = present.get(path);
   if (!p) {
     p = new Promise<boolean>((resolve) => {
       const child = spawn(path, ["-version"], { stdio: "ignore" });
-      child.on("error", () => resolve(false));
-      child.on("close", (code) => resolve(code === 0));
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        present.delete(path); // a slow probe is retried next call, not remembered as absent
+        resolve(false);
+      }, timeoutMs);
+      const done = (ok: boolean) => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      child.on("error", () => done(false));
+      child.on("close", (code) => done(code === 0));
     });
     present.set(path, p);
   }
@@ -20,10 +29,43 @@ export function hasFfmpeg(path: string): Promise<boolean> {
 /** Tests only. */
 export function resetFfmpeg(): void {
   present.clear();
+  queue = Promise.resolve();
 }
 
-/** One scaled JPEG from a stream. No shell; killed on timeout, abort or over `maxBytes`. */
-export function grabFrame(
+/** Lines and `URI="..."` attributes of an HLS playlist, as written. */
+function playlistUris(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!line.startsWith("#")) out.push(line);
+    else for (const m of line.matchAll(/URI="([^"]*)"/g)) out.push(m[1] as string);
+  }
+  return out;
+}
+
+/**
+ * Whether every URI in the playlist resolves to the playlist's own origin.
+ * Security: ffmpeg still fetches the playlist again, any variant playlists and the segments
+ * itself, so those (and their redirects) are not bridge-checked; only this first copy is vetted.
+ */
+export function playlistOk(text: string, playlistUrl: string): boolean {
+  if (!text.startsWith("#EXTM3U")) return false;
+  const origin = new URL(playlistUrl).origin;
+  return playlistUris(text).every((u) => URL.parse(u, playlistUrl)?.origin === origin);
+}
+
+// ponytail: one grab at a time process-wide; queue time counts against the caller's frame timer.
+let queue: Promise<unknown> = Promise.resolve();
+
+/** One scaled JPEG from a stream, one grab at a time. No shell; killed on timeout, abort or over `maxBytes`. */
+export function grabFrame(url: string, o: Parameters<typeof grabOnce>[1]): Promise<Uint8Array> {
+  const run = queue.then(() => grabOnce(url, o));
+  queue = run.catch(() => {});
+  return run;
+}
+
+function grabOnce(
   url: string,
   o: {
     path: string;

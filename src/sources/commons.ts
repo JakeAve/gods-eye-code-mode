@@ -1,4 +1,4 @@
-import { fetchImage } from "./image.ts";
+import { clipText, fetchImage } from "./image.ts";
 import type { Feature, OpContext } from "./types.ts";
 
 export type Photo = {
@@ -40,9 +40,8 @@ async function toPhoto(ctx: OpContext, page: Page): Promise<Photo | undefined> {
   const info = page.imageinfo?.[0];
   const thumb = info?.thumburl ?? info?.url;
   if (!info || !thumb) return undefined;
-  const u = new URL(thumb);
-  if (u.protocol !== "https:" || u.origin !== "https://upload.wikimedia.org")
-    throw new Error("commons: thumbnail host refused");
+  const u = URL.parse(thumb);
+  if (u?.origin !== "https://upload.wikimedia.org") return undefined; // refused or invalid
   const img = await fetchImage(ctx, u, ctx.config.imagery.maxBytes);
   const m = info.extmetadata ?? {};
   const licence = m.LicenseShortName?.value ? strip(m.LicenseShortName.value) : undefined;
@@ -77,7 +76,7 @@ async function query(ctx: OpContext, extra: Record<string, string>): Promise<Pag
 /** One Commons file by name (e.g. a Wikidata P18 value). */
 export async function commonsFile(ctx: OpContext, fileName: string): Promise<Photo> {
   const photo = await toPhoto(ctx, (await query(ctx, { titles: `File:${fileName}` }))[0] ?? {});
-  if (!photo) throw new Error("commons: file not found");
+  if (!photo) throw new Error("commons: file not found or thumbnail host refused");
   return photo;
 }
 
@@ -99,12 +98,14 @@ export async function commonsSearch(ctx: OpContext, q: string): Promise<Photo | 
 /** Stores the image and builds the feature; the caption always states credit, licence and time. */
 export function photoFeature(ctx: OpContext, photo: Photo, provider: string): Feature {
   const ref = ctx.putImage(photo.bytes, photo.mimeType);
+  const n = ctx.config.cameras.captionFieldChars;
+  // Attribution and time before the page URL: the bridge clips captions from the end.
   const caption = [
-    `Photo: ${photo.credit}`,
-    photo.licence ? `licence ${photo.licence}` : undefined,
+    `Photo: ${clipText(photo.credit, n)}`,
+    photo.licence ? `licence ${clipText(photo.licence, n)}` : undefined,
     `via ${provider}`,
+    photo.capturedAt ? `captured ${clipText(photo.capturedAt, n)}` : "capture time unknown",
     photo.pageUrl,
-    photo.capturedAt ? `captured ${photo.capturedAt}` : "capture time unknown",
   ]
     .filter(Boolean)
     .join(". ");

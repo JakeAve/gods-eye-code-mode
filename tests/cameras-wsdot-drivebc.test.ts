@@ -1,11 +1,11 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, test } from "vite-plus/test";
 import { configSchema } from "../src/config.ts";
 import { resetCameraIndexes } from "../src/sources/cameras/core.ts";
 import { drivebc } from "../src/sources/cameras/drivebc.ts";
-import { wsdot } from "../src/sources/cameras/wsdot.ts";
+import { parseWsdot, wsdot } from "../src/sources/cameras/wsdot.ts";
 import type { OpContext } from "../src/sources/types.ts";
 
 const R = 6378137;
@@ -123,4 +123,40 @@ test("drivebc: skips switched-off rows; frameStatus reads ?t= and flags delayed"
   );
   expect(out[0]?.properties).toMatchObject({ id: "drivebc-9", dropped: "flagged stale" });
   expect(out[1]?.properties?.capturedAt).toBe(new Date(1765000000 * 1000).toISOString());
+});
+
+test("wsdot: an explicit port is another origin and is skipped", () => {
+  const f = (ImageURL: string) => ({
+    attributes: { CameraID: 5, ImageURL, CameraTitle: "t" },
+    geometry: { x: x(-122), y: y(47) },
+  });
+  expect(parseWsdot({ features: [f("https://images.wsdot.wa.gov:8443/a.jpg")] })).toEqual([]);
+  expect(parseWsdot({ features: [f("http://images.wsdot.wa.gov:8080/a.jpg")] })).toEqual([]);
+  expect(parseWsdot({ features: [f("http://images.wsdot.wa.gov/a.jpg")] })).toHaveLength(1);
+});
+
+test("drivebc: a disk index entry off the /images/<id>.jpg shape is dropped", async () => {
+  const still = (s: string) => ({
+    id: `drivebc-${s.length}`, // distinct per URL below
+    name: "n",
+    lat: 49.3,
+    lon: -123.1,
+    still: s,
+  });
+  mkdirSync(join(dir, "cameras"), { recursive: true });
+  writeFileSync(
+    join(dir, "cameras", "drivebc.json"),
+    JSON.stringify({
+      fetchedAt: Date.now(),
+      cameras: [
+        still("https://www.drivebc.ca/images/12.jpg"),
+        still("https://www.drivebc.ca/api/webcams/1.jpg"),
+        still("https://evil.test/images/1.jpg"),
+      ],
+    }),
+  );
+  const near = drivebc.ops.near!;
+  const c = ctx(() => new Response("[]"));
+  const fs = await near.run(near.args.parse({ lat: 49.3, lon: -123.1 }), c);
+  expect(fs.map((f) => f.properties.id)).toEqual(["drivebc-36"]);
 });

@@ -75,6 +75,12 @@ const cameras = z
     ffmpegPath: z.string().min(1).default("ffmpeg"),
     ffmpegTimeoutMs: timeoutMs.default(7_000),
     ffmpegMaxWidth: z.number().int().positive().default(768),
+    // Keep below the op timeout (opTimeoutMs, or the source's override): not checkable here.
+    catalogTimeoutMs: timeoutMs.default(15_000),
+    // After a failed catalog refresh, the old index is served this long before the next try.
+    catalogRetryMs: z.number().int().positive().max(86_400_000).default(300_000),
+    // Cap on each free-text field (camera name, photo credit) inside an image caption.
+    captionFieldChars: z.number().int().positive().default(200),
   })
   .refine((c) => c.ffmpegTimeoutMs <= c.frameTimeoutMs, {
     message: "ffmpegTimeoutMs must not exceed frameTimeoutMs",

@@ -1,6 +1,7 @@
 import type { Source } from "../types.ts";
 import { type Camera, cameraSource } from "./core.ts";
 
+const allows = (u: URL) => u.origin === "https://cwwp2.dot.ca.gov";
 const num = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? Number(v) : Number.NaN);
 
 /** Parse one district file; malformed, out-of-service, codeless and off-host rows are skipped. */
@@ -15,7 +16,7 @@ export function parseCaltrans(district: number, body: unknown): Camera[] {
     const lon = num(loc.longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     const still = URL.parse(String(cctv.imageData?.static?.currentImageURL ?? ""));
-    if (still?.origin !== "https://cwwp2.dot.ca.gov") continue;
+    if (!still || !allows(still)) continue;
     const name = String(loc.locationName ?? "").trim();
     const code = /^([A-Za-z0-9_-]+)\s+--/.exec(name)?.[1];
     if (!code) continue;
@@ -39,6 +40,7 @@ export const caltrans: Source = cameraSource({
   attribution: "Caltrans CCTV (public data)",
   rateLimit: { requests: 2, perMs: 1000 }, // nothing published
   coverage: [-124.5, 32.5, -114, 42.1],
+  allows,
   async catalog(ctx) {
     const results = await Promise.allSettled(
       Array.from({ length: 12 }, async (_, i) => {

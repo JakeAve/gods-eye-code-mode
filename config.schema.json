@@ -218,6 +218,24 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "catalogTimeoutMs": {
+          "default": 15000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 300000
+        },
+        "catalogRetryMs": {
+          "default": 300000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 86400000
+        },
+        "captionFieldChars": {
+          "default": 200,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -228,7 +246,10 @@
         "frameBytes",
         "ffmpegPath",
         "ffmpegTimeoutMs",
-        "ffmpegMaxWidth"
+        "ffmpegMaxWidth",
+        "catalogTimeoutMs",
+        "catalogRetryMs",
+        "captionFieldChars"
       ],
       "additionalProperties": false
     },

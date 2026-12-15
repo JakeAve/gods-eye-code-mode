@@ -1,6 +1,9 @@
 import type { Source } from "../types.ts";
 import { type Camera, cameraSource } from "./core.ts";
 
+const allows = (u: URL) =>
+  u.origin === "https://s3-eu-west-1.amazonaws.com" &&
+  u.pathname.startsWith("/jamcams.tfl.gov.uk/");
 const num = (v: unknown) => (typeof v === "number" ? v : Number.NaN);
 
 export function parseTfl(body: unknown): Camera[] {
@@ -14,11 +17,7 @@ export function parseTfl(body: unknown): Camera[] {
     const lon = num(place.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     const still = URL.parse(props.imageUrl ?? "");
-    if (
-      still?.origin !== "https://s3-eu-west-1.amazonaws.com" ||
-      !still.pathname.startsWith("/jamcams.tfl.gov.uk/")
-    )
-      continue;
+    if (!still || !allows(still)) continue;
     const raw = String(place.id ?? "").replace(/^JamCams_/, "");
     if (!raw) continue;
     out.push({
@@ -38,6 +37,7 @@ export const tfl: Source = cameraSource({
   attribution: "Powered by TfL Open Data",
   rateLimit: { requests: 50, perMs: 60_000 },
   coverage: [-0.6, 51.25, 0.35, 51.75],
+  allows,
   async catalog(ctx) {
     const res = await ctx.fetch(new URL("https://api.tfl.gov.uk/Place/Type/JamCam"));
     if (!res.ok) throw new Error(`tfl: HTTP ${res.status}`);

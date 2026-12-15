@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { parseCaltrans, caltrans } from "../src/sources/cameras/caltrans.ts";
 import { parseDeldot } from "../src/sources/cameras/deldot.ts";
-import { parseTfl } from "../src/sources/cameras/tfl.ts";
+import { parseTfl, tfl } from "../src/sources/cameras/tfl.ts";
 import { configSchema } from "../src/config.ts";
 import type { OpContext } from "../src/sources/types.ts";
 
@@ -154,4 +154,50 @@ test("tfl: keeps available in-bucket stills, skips traversal, off-bucket, unavai
     },
   ]);
   expect(parseTfl({})).toEqual([]);
+});
+
+// A tiny JPEG (magic number only) with a fresh Last-Modified, served for any image path.
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+const frameCtx = (route: (u: URL) => Response | undefined): OpContext => ({
+  fetch: async (u: URL) =>
+    route(u) ??
+    new Response(JPEG, {
+      headers: { "last-modified": new Date(Date.now() - 60_000).toUTCString() },
+    }),
+  signal: new AbortController().signal,
+  putImage: () => "ref1",
+  addSecret: () => {},
+  config: configSchema.parse({ cameras: { cacheDir: mkdtempSync(join(tmpdir(), "cf-")) } }),
+});
+
+test("caltrans: a frame is fetched by id through frames", async () => {
+  resetCameraIndexes();
+  const c = frameCtx((u) =>
+    u.pathname.endsWith(".json") ? Response.json({ data: [ct("TV102")] }) : undefined,
+  );
+  const frames = caltrans.ops.frames!;
+  const [f] = await frames.run(frames.args.parse({ ids: ["caltrans-d4-tv102"] }), c);
+  expect(f?.properties).toMatchObject({
+    id: "caltrans-d4-tv102",
+    ref: "ref1",
+    capturedAt: expect.any(String),
+  });
+  expect(f?.properties).not.toHaveProperty("dropped");
+});
+
+test("tfl: a frame is fetched by id through frames", async () => {
+  resetCameraIndexes();
+  const c = frameCtx((u) =>
+    u.host === "api.tfl.gov.uk"
+      ? Response.json([tf("JamCams_00001.00865", `${bucket}00001.00865.jpg`)])
+      : undefined,
+  );
+  const frames = tfl.ops.frames!;
+  const [f] = await frames.run(frames.args.parse({ ids: ["tfl-00001.00865"] }), c);
+  expect(f?.properties).toMatchObject({
+    id: "tfl-00001.00865",
+    ref: "ref1",
+    capturedAt: expect.any(String),
+  });
+  expect(f?.properties).not.toHaveProperty("dropped");
 });

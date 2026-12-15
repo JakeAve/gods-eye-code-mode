@@ -51,6 +51,7 @@ const provider = (frameStatus = false) =>
     attribution: "Fake DOT",
     rateLimit: { requests: 100, perMs: 1000 },
     coverage: [-125, 45, -116, 49.5],
+    allows: (u: URL) => u.origin === "https://img.test" || u.origin === "https://v.test",
     async catalog() {
       catalogCalls++;
       if (catalogFails) throw new Error("catalog down");
@@ -68,10 +69,12 @@ const provider = (frameStatus = false) =>
 
 // Each image path answers with its own behaviour.
 const respond: Record<string, () => Response | Promise<Response>> = {};
-function ctx(o: { signal?: AbortSignal; cap?: number } = {}) {
+let playlist: string;
+function ctx(o: { signal?: AbortSignal; cap?: number; config?: object } = {}) {
   const put: Uint8Array[] = [];
   const c: OpContext = {
     fetch: async (url) => {
+      if (url.pathname.endsWith(".m3u8")) return new Response(playlist);
       const r = respond[url.pathname.slice(1, -4)];
       return r ? r() : new Response(JPEG, { headers: { "last-modified": minutesAgo(1) } });
     },
@@ -84,6 +87,7 @@ function ctx(o: { signal?: AbortSignal; cap?: number } = {}) {
     addSecret: () => {},
     config: configSchema.parse({
       cameras: { cacheDir: dir, frameTimeoutMs: 80, ffmpegTimeoutMs: 60 },
+      ...o.config,
     }),
   };
   return { c, put };
@@ -102,6 +106,7 @@ beforeEach(async () => {
   catalogCalls = 0;
   catalogFails = false;
   staleIds = new Set();
+  playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\nseg1.ts\n";
   for (const k of Object.keys(respond)) delete respond[k];
   resetCameraIndexes();
   resetFfmpeg();
@@ -189,7 +194,7 @@ test("frames keeps fresh JPEGs with captions and drops the broken and stale", as
     attribution: "Fake DOT",
   });
   expect(out[0]?.caption).toBe(
-    `Cam fake-1 [fake-1]. Fake DOT. Captured ${out[0]?.capturedAt as string}.`,
+    `Fake DOT. Captured ${out[0]?.capturedAt as string}. Cam fake-1 [fake-1].`,
   );
   expect(out[0]?.ageSeconds).toBeGreaterThanOrEqual(60);
   expect(out.map((p) => p.dropped)).toEqual([
@@ -297,4 +302,147 @@ test("a real camera id passes the bridge without the URL-shaped refusal", async 
     id: "wsdot-1234",
   });
   expect((r as { features: Feature[] }).features[0]?.properties).not.toHaveProperty("dropped");
+});
+
+test("a playlist pointing off its origin is refused before ffmpeg runs", async () => {
+  catalog = [cam("s1", 47.62, -122.33, { still: undefined, stream: "https://v.test/s1.m3u8" })];
+  behave = (c, args) => {
+    if (args[0] === "-version") return void c.emit("close", 0);
+    c.stdout.emit("data", Buffer.from(JPEG));
+    c.emit("close", 0);
+  };
+  playlist = "#EXTM3U\nhttps://evil.test/seg.ts\n";
+  const out = props(await run(provider(), "frames", { ids: ["s1"] }));
+  expect(out[0]?.dropped).toBe("stream refused");
+  expect(spawn.mock.calls.map((c) => c[1][0])).toEqual(["-version"]);
+});
+
+function hostFor(src: Source, fetchImpl: (u: URL) => Response, limits: object = {}) {
+  const config = configSchema.parse({ cameras: { cacheDir: dir }, limits });
+  return createHost({
+    config,
+    sources: [src],
+    env: {},
+    log: () => {},
+    fetch: (async (u: URL) => fetchImpl(new URL(u))) as typeof fetch,
+  });
+}
+const frames = async (host: ReturnType<typeof hostFor>, run: string, ids: string[]) =>
+  props(
+    (
+      (await host
+        .forRun(run)
+        .bridge({ source: "fake", op: "frames", args: { ids } }, new AbortController().signal)) as {
+        features: Feature[];
+      }
+    ).features,
+  );
+
+test("a result whose image the budget refused is not cached for the next run", async () => {
+  catalog = [cam("a1", 47.6, -122.3), cam("a2", 47.6, -122.3)];
+  const host = hostFor(
+    provider(),
+    () => new Response(JPEG, { headers: { "last-modified": minutesAgo(1) } }),
+    { images: 1 },
+  );
+  const runA = host.forRun("A");
+  const call = (ids: string[]) =>
+    runA.bridge({ source: "fake", op: "frames", args: { ids } }, new AbortController().signal);
+  await call(["a1"]);
+  expect(((await call(["a2"])) as { features: Feature[] }).features[0]?.properties.dropped).toBe(
+    "image cap",
+  );
+  expect((await frames(host, "B", ["a2"]))[0]).toMatchObject({ ref: expect.any(String) });
+});
+
+test("a same-host redirect off the allowed path is refused", async () => {
+  catalog = [cam("a1", 47.6, -122.3)];
+  const src = cameraSource({
+    id: "fake",
+    description: "fake",
+    attribution: "Fake DOT",
+    rateLimit: { requests: 100, perMs: 1000 },
+    coverage: [-125, 45, -116, 49.5],
+    allows: (u) => u.origin === "https://img.test" && u.pathname.startsWith("/cams/"),
+    catalog: async () => [cam("a1", 47.6, -122.3, { still: "https://img.test/cams/a1.jpg" })],
+  });
+  const host = hostFor(src, (u) =>
+    u.pathname.startsWith("/cams/")
+      ? new Response(null, { status: 302, headers: { location: "/other/a1.jpg" } })
+      : new Response(JPEG, { headers: { "last-modified": minutesAgo(1) } }),
+  );
+  expect((await frames(host, "r", ["a1"]))[0]?.dropped).toBe("redirect refused");
+});
+
+test("frames fetches two ids at a time and keeps input order", async () => {
+  const ids = ["b1", "b2", "b3", "b4", "b5"];
+  catalog = ids.map((i) => cam(i, 47.6, -122.3));
+  let inFlight = 0;
+  let peak = 0;
+  for (const i of ids)
+    respond[i] = async () => {
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((r) => setTimeout(r, i === "b1" ? 30 : 5));
+      inFlight--;
+      return new Response(JPEG, { headers: { "last-modified": minutesAgo(1) } });
+    };
+  const out = props(await run(provider(), "frames", { ids, limit: 6 }));
+  expect(peak).toBe(2);
+  expect(out.map((p) => p.id)).toEqual(ids);
+  expect(out.map((p) => p.ref)).toEqual(["ref1", "ref2", "ref3", "ref4", "ref5"]);
+});
+
+test("a hung catalog times out to the old index, which is kept until catalogRetryMs", async () => {
+  const src = provider();
+  const config = { cameras: { cacheDir: dir, catalogTimeoutMs: 30, catalogRetryMs: 60_000 } };
+  await run(src, "near", SEATTLE, ctx({ config }).c);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 86_400_001);
+  catalog = new Promise(() => {}) as unknown as Camera[]; // awaited by the fake catalog
+  expect(await run(src, "near", SEATTLE, ctx({ config }).c)).toHaveLength(2);
+  expect(await run(src, "near", SEATTLE, ctx({ config }).c)).toHaveLength(2);
+  expect(catalogCalls).toBe(2);
+  vi.setSystemTime(Date.now() + 60_001);
+  catalog = [cam("fake-3", 47.61, -122.33)];
+  expect(props(await run(src, "near", SEATTLE, ctx({ config }).c)).map((p) => p.id)).toEqual([
+    "fake-3",
+  ]);
+  expect(catalogCalls).toBe(3);
+});
+
+test("off-allow-list cameras are dropped; a future disk index is ignored", async () => {
+  catalog = [
+    cam("fake-1", 47.62, -122.33),
+    cam("fake-x", 47.62, -122.33, { still: "https://evil.test/x.jpg" }),
+  ];
+  expect(props(await run(provider(), "near", SEATTLE)).map((p) => p.id)).toEqual(["fake-1"]);
+  resetCameraIndexes();
+  await writeFile(
+    join(dir, "cameras", "fake.json"),
+    JSON.stringify({
+      fetchedAt: Date.now() + 86_400_000,
+      cameras: [cam("fake-9", 47.62, -122.33)],
+    }),
+  );
+  expect(props(await run(provider(), "near", SEATTLE)).map((p) => p.id)).toEqual(["fake-1"]);
+  expect(catalogCalls).toBe(2);
+});
+
+test("a long camera name is capped; attribution and time lead the caption", async () => {
+  catalog = [cam("a1", 47.6, -122.3, { name: "n".repeat(500) })];
+  const caption = String(props(await run(provider(), "frames", { ids: ["a1"] }))[0]?.caption);
+  expect(caption).toMatch(/^Fake DOT\. Captured \S+Z\. n{199}… \[a1\]\.$/);
+});
+
+test("per-id timers stop a second before the op timeout", async () => {
+  catalog = [cam("hang", 47.6, -122.3)];
+  respond.hang = () => new Promise<Response>(() => {});
+  const config = {
+    cameras: { cacheDir: dir, frameTimeoutMs: 5_000, ffmpegTimeoutMs: 60 },
+    sources: { fake: { timeoutMs: 1_050 } },
+  };
+  const t = Date.now();
+  const out = props(await run(provider(), "frames", { ids: ["hang"] }, ctx({ config }).c));
+  expect(out[0]?.dropped).toBe("timeout");
+  expect(Date.now() - t).toBeLessThan(1_000);
 });

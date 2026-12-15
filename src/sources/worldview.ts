@@ -56,6 +56,7 @@ export const worldview: Source = {
         const layers = a.layer ? [a.layer] : CHAIN;
         const start = new Date(`${a.date ?? ymd(new Date(Date.now() - 86_400_000))}T00:00:00Z`);
 
+        let lastError: string | undefined; // a failed probe counts and the chain goes on
         for (let probes = 0, d = 0; probes < worldviewMaxProbes; d++) {
           const time = ymd(new Date(start.getTime() - d * 86_400_000));
           for (const layer of layers) {
@@ -74,7 +75,8 @@ export const worldview: Source = {
             try {
               img = await fetchImage(ctx, url, maxBytes);
             } catch (err) {
-              throw new Error(`worldview: ${(err as Error).message}`);
+              lastError = (err as Error).message;
+              continue;
             }
             if (img.bytes.byteLength < worldviewBlankBytes) continue;
             const ref = ctx.putImage(img.bytes, img.mimeType);
@@ -104,6 +106,7 @@ export const worldview: Source = {
             ];
           }
         }
+        if (lastError) throw new Error(`worldview: ${lastError}`);
         throw new Error(
           `worldview: no non-blank image found within ${worldviewMaxProbes} requests; try another date, layer or bbox`,
         );

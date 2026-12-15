@@ -162,3 +162,30 @@ test("aircraft.photo falls back on an off-host Planespotters thumbnail", async (
   );
   expect(h.urls.some((u) => u.host === "evil.test")).toBe(false);
 });
+
+test("commons search skips a refused or invalid thumbnail and takes the next result", async () => {
+  const { commonsSearch, photoFeature } = await import("../src/sources/commons.ts");
+  const page = (index: number, thumburl: string) => ({
+    index,
+    title: `File:${index}.jpg`,
+    imageinfo: [{ thumburl, extmetadata: { Artist: { value: "x".repeat(500) } } }],
+  });
+  const h = harness((u) =>
+    u.host === "upload.wikimedia.org"
+      ? new Response(JPEG)
+      : json({
+          query: {
+            pages: {
+              a: page(1, "https://evil.test/1.jpg"),
+              b: page(2, "not a url"),
+              c: page(3, "https://upload.wikimedia.org/3.jpg"),
+            },
+          },
+        }),
+  );
+  const photo = await commonsSearch(h.ctx, "ship");
+  expect(photo?.pageUrl).toContain("3.jpg");
+  // A long credit is capped, and the capture time still precedes the page URL.
+  const caption = String(photoFeature(h.ctx, photo!, "Wikimedia Commons").properties.caption);
+  expect(caption).toMatch(/^Photo: x{199}…\. via Wikimedia Commons\. capture time unknown\. https/);
+});

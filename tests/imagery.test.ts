@@ -108,7 +108,7 @@ test("sentinel2: exact STAC body, one image, caption names date and source", asy
     collections: ["sentinel-2-l2a"],
     intersects: { type: "Point", coordinates: [12, 41] },
     datetime: "2026-11-14T00:00:00Z/2026-12-14T23:59:59Z",
-    query: { "eo:cloud_cover": { lt: 20 } },
+    query: { "eo:cloud_cover": { lte: 20 } },
     sortby: [{ field: "properties.datetime", direction: "desc" }],
     limit: 5,
   });
@@ -137,4 +137,16 @@ test("sentinel2: off-host or look-alike thumbnails are refused; no scene is a cl
   }
   const { ctx } = mk(() => Response.json({ features: [] }));
   await expect(prev.run(prev.args.parse({ lat: 1, lon: 1 }), ctx)).rejects.toThrow(/no scene/);
+});
+
+test("worldview: a failed probe counts and the chain goes on; all failing throws the last reason", async () => {
+  let n = 0;
+  const { ctx } = mk(() => (++n === 1 ? new Response("", { status: 503 }) : new Response(BIG)));
+  const [f] = await snap.run(snap.args.parse({ bbox, date: "2026-12-10" }), ctx);
+  expect(f!.properties.layer).toBe("VIIRS_NOAA21_CorrectedReflectance_TrueColor");
+  const down = mk(() => new Response("", { status: 500 }));
+  await expect(snap.run(snap.args.parse({ bbox, date: "2026-12-10" }), down.ctx)).rejects.toThrow(
+    "worldview: HTTP 500",
+  );
+  expect(down.calls).toHaveLength(6);
 });

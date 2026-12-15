@@ -159,11 +159,14 @@ export function createHost(deps: {
           }
         }
         // Null-body statuses (204, 304) reject any body, even an empty one.
-        return new Response(chunks.length ? Buffer.concat(chunks) : null, {
+        const out = new Response(chunks.length ? Buffer.concat(chunks) : null, {
           status: res.status,
           statusText: res.statusText,
           headers: res.headers,
         });
+        // A built Response has url "": report the final hop so ops can re-check their allow-list.
+        Object.defineProperty(out, "url", { value: current.href });
+        return out;
       }
     };
   }
@@ -245,6 +248,7 @@ export function createHost(deps: {
       const callRefs: string[] = [];
       let ok = false;
       let usedImage = false;
+      let refusedImage = false; // a budget refusal makes the result run-specific: never cached
       let settled = false;
       try {
         await takeToken(entry.bucket, entry.rateLimit, signal);
@@ -256,10 +260,14 @@ export function createHost(deps: {
           config,
           putImage(bytes, mimeType) {
             if (settled || released) throw new Error("call already finished");
-            if (imageCount >= limits.images)
-              throw new Error(`image limit ${limits.images} reached`);
-            if (imageBytes + bytes.byteLength > limits.imageBytes)
-              throw new Error(`image bytes over ${limits.imageBytes}`);
+            if (imageCount >= limits.images || imageBytes + bytes.byteLength > limits.imageBytes) {
+              refusedImage = true;
+              throw new Error(
+                imageCount >= limits.images
+                  ? `image limit ${limits.images} reached`
+                  : `image bytes over ${limits.imageBytes}`,
+              );
+            }
             usedImage = true;
             imageCount++;
             imageBytes += bytes.byteLength;
@@ -287,7 +295,7 @@ export function createHost(deps: {
           if (img) img.caption = clip(typeof caption === "string" ? caption : source.attribution);
         }
         ok = true;
-        if (!usedImage && entry.cacheTtlMs > 0)
+        if (!usedImage && !refusedImage && entry.cacheTtlMs > 0)
           cachePut(cacheKey, Date.now() + entry.cacheTtlMs, result);
         return { result, hit: false };
       } finally {

@@ -16,7 +16,8 @@ const spawn = vi.fn((_path: string, _args: string[], _o: unknown) => {
 });
 vi.mock("node:child_process", () => ({ spawn }));
 
-const { grabFrame, hasFfmpeg, resetFfmpeg } = await import("../src/sources/cameras/ffmpeg.ts");
+const { grabFrame, hasFfmpeg, playlistOk, resetFfmpeg } =
+  await import("../src/sources/cameras/ffmpeg.ts");
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const opts = (signal = new AbortController().signal) => ({
@@ -37,10 +38,10 @@ beforeEach(() => {
 
 test("hasFfmpeg: ENOENT is absent, exit 0 is present, memoized per path", async () => {
   behave = enoent;
-  expect(await hasFfmpeg("nope")).toBe(false);
+  expect(await hasFfmpeg("nope", 50)).toBe(false);
   behave = (c) => c.emit("close", 0);
-  expect(await hasFfmpeg("ffmpeg")).toBe(true);
-  expect(await hasFfmpeg("ffmpeg")).toBe(true);
+  expect(await hasFfmpeg("ffmpeg", 50)).toBe(true);
+  expect(await hasFfmpeg("ffmpeg", 50)).toBe(true);
   expect(spawn).toHaveBeenCalledTimes(2);
   expect(spawn.mock.calls[1]?.slice(0, 2)).toEqual(["ffmpeg", ["-version"]]);
 });
@@ -116,4 +117,40 @@ test("over maxBytes kills; non-JPEG output and non-zero exit reject", async () =
   await expect(grabFrame("https://v.test/x.m3u8", opts())).rejects.toThrow("not an image");
   behave = (c) => c.emit("close", 1);
   await expect(grabFrame("https://v.test/x.m3u8", opts())).rejects.toThrow("ffmpeg exit 1");
+});
+
+test("a hung -version probe is killed, reads as absent, and is retried next call", async () => {
+  let child: FakeChild | undefined;
+  behave = (c) => (child = c);
+  expect(await hasFfmpeg("slow", 20)).toBe(false);
+  expect(child?.kill).toHaveBeenCalledWith("SIGKILL");
+  behave = (c) => c.emit("close", 0);
+  expect(await hasFfmpeg("slow", 20)).toBe(true);
+});
+
+test("grabs run one at a time; a failed grab does not block the next", async () => {
+  const children: FakeChild[] = [];
+  behave = (c) => children.push(c);
+  const a = grabFrame("https://v.test/a.m3u8", opts());
+  const b = grabFrame("https://v.test/b.m3u8", opts());
+  await new Promise((r) => setTimeout(r, 10));
+  expect(spawn).toHaveBeenCalledTimes(1);
+  children[0]?.emit("close", 1);
+  await expect(a).rejects.toThrow("ffmpeg exit 1");
+  await new Promise((r) => setTimeout(r, 10));
+  expect(spawn).toHaveBeenCalledTimes(2);
+  children[1]?.stdout.emit("data", JPEG);
+  children[1]?.emit("close", 0);
+  expect(await b).toEqual(new Uint8Array(JPEG));
+});
+
+test("playlistOk: every line and URI attribute must stay on the playlist's origin", () => {
+  const base = "https://video.deldot.gov/live/a/playlist.m3u8";
+  expect(playlistOk("#EXTM3U\nchunks.m3u8\n/live/a/seg1.ts\n", base)).toBe(true);
+  expect(playlistOk("#EXTM3U\nhttps://evil.test/seg.ts\n", base)).toBe(false);
+  expect(playlistOk("#EXTM3U\n//evil.test/seg.ts\n", base)).toBe(false);
+  expect(
+    playlistOk('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://evil.test/k"\nseg.ts\n', base),
+  ).toBe(false);
+  expect(playlistOk("\xff\xd8\xff", base)).toBe(false);
 });

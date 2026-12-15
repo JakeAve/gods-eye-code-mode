@@ -41,7 +41,7 @@ export const sentinel2: Source = {
           collections: ["sentinel-2-l2a"],
           intersects: { type: "Point", coordinates: [a.lon, a.lat] },
           datetime: `${begin.toISOString().slice(0, 10)}T00:00:00Z/${end.toISOString().slice(0, 19)}Z`,
-          query: { "eo:cloud_cover": { lt: a.maxCloudPct } },
+          query: { "eo:cloud_cover": { lte: a.maxCloudPct } },
           sortby: [{ field: "properties.datetime", direction: "desc" }],
           limit: 5,
         };
@@ -54,7 +54,7 @@ export const sentinel2: Source = {
         const item = ((await res.json()) as { features?: Item[] }).features?.[0];
         if (!item) {
           throw new Error(
-            `sentinel2: no scene under ${a.maxCloudPct}% cloud within ${a.withinDays} days; widen withinDays or maxCloudPct`,
+            `sentinel2: no scene at or under ${a.maxCloudPct}% cloud within ${a.withinDays} days; widen withinDays or maxCloudPct`,
           );
         }
         let href: URL;

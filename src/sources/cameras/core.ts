@@ -3,10 +3,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import type { Config } from "../../config.ts";
-import { fetchImage, sniffImage } from "../image.ts";
+import { type Config, resolveSource } from "../../config.ts";
+import { clipText, fetchImage, sniffImage } from "../image.ts";
 import type { Feature, OpContext, RateLimit, Source } from "../types.ts";
-import { grabFrame, hasFfmpeg } from "./ffmpeg.ts";
+import { grabFrame, hasFfmpeg, playlistOk } from "./ffmpeg.ts";
 
 /** At least one of `still`, `stream` (https URLs from the provider's catalog). */
 export type Camera = {
@@ -26,13 +26,16 @@ export interface CameraProvider {
   rateLimit: RateLimit;
   coverage: [west: number, south: number, east: number, north: number];
   catalog(ctx: OpContext): Promise<Camera[]>;
+  /** The provider's allow-list on a parsed URL (origin and path): catalog, disk index and final hop. */
+  allows(url: URL): boolean;
   frameStatus?(camera: Camera, ctx: OpContext): Promise<{ capturedAt?: Date; stale?: boolean }>;
 }
 
 // No colon: the bridge refuses `word:` args as URL-shaped.
 const CAMERA_ID = /^[a-z0-9][a-z0-9_.-]{0,79}$/;
 
-type Index = { fetchedAt: number; cameras: Camera[]; byId: Map<string, Camera> };
+// retryAt (memory only): a failed refresh serves this index until then without refetching.
+type Index = { fetchedAt: number; cameras: Camera[]; byId: Map<string, Camera>; retryAt?: number };
 const indexes = new Map<string, Index>();
 
 /** Tests only. */
@@ -40,54 +43,72 @@ export function resetCameraIndexes(): void {
   indexes.clear();
 }
 
-const isHttps = (u: unknown) => typeof u === "string" && URL.parse(u)?.protocol === "https:";
-const validCamera = (c: Camera) =>
+const allowed = (p: CameraProvider, u: unknown) => {
+  const url = typeof u === "string" ? URL.parse(u) : null;
+  return url?.protocol === "https:" && p.allows(url);
+};
+const validCamera = (p: CameraProvider, c: Camera) =>
   !!c &&
   typeof c.id === "string" &&
   CAMERA_ID.test(c.id) &&
   typeof c.name === "string" &&
   Number.isFinite(c.lat) &&
   Number.isFinite(c.lon) &&
-  (c.still === undefined || isHttps(c.still)) &&
-  (c.stream === undefined || isHttps(c.stream)) &&
+  (c.still === undefined || allowed(p, c.still)) &&
+  (c.stream === undefined || allowed(p, c.stream)) &&
   (c.still !== undefined || c.stream !== undefined);
 
-function makeIndex(fetchedAt: number, list: Camera[]): Index {
+function makeIndex(p: CameraProvider, fetchedAt: number, list: Camera[]): Index {
   const byId = new Map<string, Camera>();
-  for (const c of list) if (validCamera(c) && !byId.has(c.id)) byId.set(c.id, c);
+  for (const c of list) if (validCamera(p, c) && !byId.has(c.id)) byId.set(c.id, c);
   return { fetchedAt, cameras: [...byId.values()], byId };
 }
 
 const indexFile = (config: Config, id: string) =>
   join(config.cameras.cacheDir.replace(/^~(?=\/|$)/, homedir()), "cameras", `${id}.json`);
 
-async function readDisk(file: string): Promise<Index | undefined> {
+async function readDisk(p: CameraProvider, file: string): Promise<Index | undefined> {
   try {
     const j = JSON.parse(await readFile(file, "utf8")) as {
       fetchedAt?: unknown;
       cameras?: unknown;
     };
-    if (typeof j?.fetchedAt === "number" && Array.isArray(j.cameras))
-      return makeIndex(j.fetchedAt, j.cameras as Camera[]);
+    // A future fetchedAt would never expire: treated as missing.
+    if (typeof j?.fetchedAt === "number" && j.fetchedAt <= Date.now() && Array.isArray(j.cameras))
+      return makeIndex(p, j.fetchedAt, j.cameras as Camera[]);
   } catch {}
-  return undefined; // missing or corrupt: rebuilt from the catalog
+  return undefined; // missing, corrupt or from the future: rebuilt from the catalog
 }
 
 async function getIndex(p: CameraProvider, ctx: OpContext): Promise<Index> {
   const file = indexFile(ctx.config, p.id);
-  const old = indexes.get(p.id) ?? (await readDisk(file));
-  if (old && Date.now() - old.fetchedAt < ctx.config.cameras.indexTtlMs) {
+  const c = ctx.config.cameras;
+  const old = indexes.get(p.id) ?? (await readDisk(p, file));
+  const now = Date.now();
+  if (old && (now - old.fetchedAt < c.indexTtlMs || now < (old.retryAt ?? 0))) {
     indexes.set(p.id, old);
     return old;
   }
   // ponytail: no in-flight dedupe, so concurrent cold calls each fetch the catalog (once a day); share the promise if that bites.
   let fresh: Index;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    fresh = makeIndex(Date.now(), await p.catalog(ctx));
+    const running = p.catalog(ctx);
+    running.catch(() => {});
+    const list = await Promise.race([
+      running,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("catalog timeout")), c.catalogTimeoutMs);
+      }),
+    ]);
+    fresh = makeIndex(p, Date.now(), list);
   } catch (e) {
     if (!old) throw e;
-    indexes.set(p.id, old); // last good copy, any age
+    // Last good copy, any age; no refetch until catalogRetryMs passes.
+    indexes.set(p.id, { ...old, retryAt: Date.now() + c.catalogRetryMs });
     return old;
+  } finally {
+    clearTimeout(timer);
   }
   indexes.set(p.id, fresh);
   try {
@@ -129,24 +150,37 @@ const framesArgs = z.strictObject({
 
 type Frame = { bytes: Uint8Array; mimeType: string; capturedAt?: Date };
 
-async function getFrame(p: CameraProvider, cam: Camera, ctx: OpContext): Promise<Frame> {
+async function getFrame(
+  p: CameraProvider,
+  cam: Camera,
+  ctx: OpContext,
+  timeoutMs: number,
+): Promise<Frame> {
   const c = ctx.config.cameras;
   if (cam.still) {
     const [img, status] = await Promise.all([
       fetchImage(ctx, new URL(cam.still), c.frameBytes),
       p.frameStatus?.(cam, ctx),
     ]);
+    // The bridge keeps redirects on the host; a path allow-list needs the final hop re-checked.
+    if (img.url && !allowed(p, img.url)) throw new Error("redirect refused");
     if (status?.stale) throw new Error("flagged stale");
     return { ...img, capturedAt: status?.capturedAt ?? img.lastModified };
   }
-  if (!(await hasFfmpeg(c.ffmpegPath))) throw new Error("stream needs ffmpeg");
-  const bytes = await grabFrame(cam.stream as string, {
+  const stream = cam.stream as string;
+  if (!(await hasFfmpeg(c.ffmpegPath, c.ffmpegTimeoutMs))) throw new Error("stream needs ffmpeg");
+  // Vet the playlist through the bridge (caps, redirect rules, UA) before ffmpeg sees it.
+  const res = await ctx.fetch(new URL(stream));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if ((res.url && !allowed(p, res.url)) || !playlistOk(await res.text(), res.url || stream))
+    throw new Error("stream refused");
+  const bytes = await grabFrame(stream, {
     path: c.ffmpegPath,
     userAgent: ctx.config.userAgent,
     timeoutMs: c.ffmpegTimeoutMs,
     maxBytes: c.frameBytes,
     maxWidth: c.ffmpegMaxWidth,
-    signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(c.frameTimeoutMs)]),
+    signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)]),
   });
   return { bytes, mimeType: sniffImage(bytes) ?? "image/jpeg", capturedAt: new Date() };
 }
@@ -156,16 +190,19 @@ async function frameOrReason(
   p: CameraProvider,
   cam: Camera,
   ctx: OpContext,
+  deadline: number,
 ): Promise<Frame | string> {
+  const timeoutMs = Math.min(ctx.config.cameras.frameTimeoutMs, deadline - Date.now());
+  if (timeoutMs <= 0) return "timeout";
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Own timer per id: ctx.fetch ignores caller signals, so the race is what bounds a still.
-  const running = getFrame(p, cam, ctx);
+  const running = getFrame(p, cam, ctx, timeoutMs);
   running.catch(() => {});
   try {
     return await Promise.race([
       running,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("timeout")), ctx.config.cameras.frameTimeoutMs);
+        timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
       }),
     ]);
   } catch (e) {
@@ -175,9 +212,23 @@ async function frameOrReason(
   }
 }
 
+/** `f` over `items`, at most `n` at a time; results in input order. */
+async function mapLimit<T, R>(items: T[], n: number, f: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await f(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return out;
+}
+
 /** A provider's catalog as a Source with ops `near` and `frames`, indexed for `indexTtlMs`. */
 export function cameraSource(p: CameraProvider): Source {
-  return {
+  const source: Source = {
     id: p.id,
     description: p.description,
     attribution: p.attribution,
@@ -194,8 +245,9 @@ export function cameraSource(p: CameraProvider): Source {
             .map((cam) => ({ cam, d: distanceKm(a.lat, a.lon, cam.lat, cam.lon) }))
             .filter((h) => h.d <= a.radiusKm)
             .sort((x, y) => x.d - y.d);
+          const { ffmpegPath, ffmpegTimeoutMs } = ctx.config.cameras;
           const streamsOk =
-            !hits.some((h) => !h.cam.still) || (await hasFfmpeg(ctx.config.cameras.ffmpegPath));
+            !hits.some((h) => !h.cam.still) || (await hasFfmpeg(ffmpegPath, ffmpegTimeoutMs));
           return hits
             .filter((h) => h.cam.still || streamsOk)
             .slice(0, a.limit)
@@ -217,14 +269,20 @@ export function cameraSource(p: CameraProvider): Source {
         signature: `${p.id}.frames(args: { ids: string[] /* 1-12 */; limit?: number /* images, default 4, max 6 */; maxAgeMinutes?: number }): Promise<BridgeResult> // one Point feature per id; properties: { id, name, ref?, caption?, capturedAt?, ageSeconds?, attribution, dropped? }`,
         args: framesArgs,
         async run(a: z.infer<typeof framesArgs>, ctx) {
+          // One deadline for the call, a second inside the op timeout, so slow cameras drop
+          // as "timeout" instead of the bridge timing the whole call out.
+          const deadline = Date.now() + resolveSource(ctx.config, source).timeoutMs - 1000;
           const { byId } = await getIndex(p, ctx);
           const maxAgeMs = (a.maxAgeMinutes ?? ctx.config.cameras.maxAgeMinutes) * 60_000;
-          const got = await Promise.all(
-            a.ids.map(async (id) => {
-              const cam = byId.get(id);
-              return { id, cam, frame: cam ? await frameOrReason(p, cam, ctx) : "unknown id" };
-            }),
-          );
+          // Two at a time: a 12-id call must not burst the provider.
+          const got = await mapLimit(a.ids, 2, async (id) => {
+            const cam = byId.get(id);
+            return {
+              id,
+              cam,
+              frame: cam ? await frameOrReason(p, cam, ctx, deadline) : "unknown id",
+            };
+          });
           let put = 0;
           return got.map(({ id, cam, frame }): Feature => {
             const props: Record<string, unknown> = { id };
@@ -243,7 +301,8 @@ export function cameraSource(p: CameraProvider): Source {
                   if (put >= a.limit) throw new Error("limit");
                   props.ref = ctx.putImage(frame.bytes, frame.mimeType);
                   put++;
-                  props.caption = `${cam.name} [${id}]. ${p.attribution}. Captured ${props.capturedAt as string}.`;
+                  // Attribution and time first: the bridge clips captions from the end.
+                  props.caption = `${p.attribution}. Captured ${props.capturedAt as string}. ${clipText(cam.name, ctx.config.cameras.captionFieldChars)} [${id}].`;
                 } catch {
                   dropped = "image cap";
                 }
@@ -260,4 +319,5 @@ export function cameraSource(p: CameraProvider): Source {
       },
     },
   };
+  return source;
 }

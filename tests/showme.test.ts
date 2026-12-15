@@ -197,7 +197,7 @@ test("show me: satellite pair plus at most 4 fresh captioned frames across provi
   for (const c of captions.slice(2, 5)) expect(c).toContain("WSDOT Travel Center cameras");
   expect(captions[5]).toContain("DriveBC");
   for (const c of captions.slice(2))
-    expect(c).toMatch(/Captured \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\.$/);
+    expect(c).toMatch(/^[^.]+\. Captured \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\. /);
 
   expect(requests.length).toBeGreaterThan(0);
   for (const q of requests) expect(q.ua, q.url.href).toBe(config.userAgent);

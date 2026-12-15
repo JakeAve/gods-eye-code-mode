@@ -2,6 +2,8 @@ import type { Source } from "../types.ts";
 import { type Camera, cameraSource } from "./core.ts";
 
 const BASE = "https://www.drivebc.ca";
+// The still is built from the numeric id, so only that shape is allowed.
+const allows = (u: URL) => u.origin === BASE && /^\/images\/\d+\.jpg$/.test(u.pathname);
 const HEADINGS = new Set(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
 
 /** Parses the /api/webcams/ array; switched-off or hidden cameras are skipped. */
@@ -34,6 +36,7 @@ export const drivebc: Source = cameraSource({
   attribution: "DriveBC, Open Government Licence – British Columbia",
   rateLimit: { requests: 2, perMs: 1000 },
   coverage: [-139.1, 48.2, -114, 60.1],
+  allows,
   async catalog(ctx) {
     const res = await ctx.fetch(new URL(`${BASE}/api/webcams/`));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
