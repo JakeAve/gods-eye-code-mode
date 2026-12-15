@@ -11,6 +11,8 @@ export type Photo = {
 };
 
 const API = "https://commons.wikimedia.org/w/api.php";
+// Commons serves thumbnails from thumb.wikimedia.org (seen live 2026-12-14), originals from upload.
+const IMAGE_ORIGINS = new Set(["https://upload.wikimedia.org", "https://thumb.wikimedia.org"]);
 
 const strip = (html: string): string => {
   let s = html;
@@ -41,7 +43,7 @@ async function toPhoto(ctx: OpContext, page: Page): Promise<Photo | undefined> {
   const thumb = info?.thumburl ?? info?.url;
   if (!info || !thumb) return undefined;
   const u = URL.parse(thumb);
-  if (u?.origin !== "https://upload.wikimedia.org") return undefined; // refused or invalid
+  if (!u || !IMAGE_ORIGINS.has(u.origin)) return undefined; // refused or invalid
   const img = await fetchImage(ctx, u, ctx.config.imagery.maxBytes);
   const m = info.extmetadata ?? {};
   const licence = m.LicenseShortName?.value ? strip(m.LicenseShortName.value) : undefined;
@@ -88,7 +90,9 @@ export async function commonsSearch(ctx: OpContext, q: string): Promise<Photo | 
     gsrnamespace: "6",
     gsrlimit: "5",
   });
-  for (const page of pages) {
+  // Files naming the query (e.g. the registration) first; search order breaks ties.
+  const named = (p: Page) => (p.title ?? "").toUpperCase().includes(q.toUpperCase());
+  for (const page of [...pages.filter(named), ...pages.filter((p) => !named(p))]) {
     const photo = await toPhoto(ctx, page);
     if (photo) return photo;
   }

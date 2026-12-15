@@ -171,14 +171,14 @@ test("commons search skips a refused or invalid thumbnail and takes the next res
     imageinfo: [{ thumburl, extmetadata: { Artist: { value: "x".repeat(500) } } }],
   });
   const h = harness((u) =>
-    u.host === "upload.wikimedia.org"
+    u.host === "thumb.wikimedia.org"
       ? new Response(JPEG)
       : json({
           query: {
             pages: {
               a: page(1, "https://evil.test/1.jpg"),
               b: page(2, "not a url"),
-              c: page(3, "https://upload.wikimedia.org/3.jpg"),
+              c: page(3, "https://thumb.wikimedia.org/3.jpg"),
             },
           },
         }),
@@ -188,4 +188,23 @@ test("commons search skips a refused or invalid thumbnail and takes the next res
   // A long credit is capped, and the capture time still precedes the page URL.
   const caption = String(photoFeature(h.ctx, photo!, "Wikimedia Commons").properties.caption);
   expect(caption).toMatch(/^Photo: x{199}…\. via Wikimedia Commons\. capture time unknown\. https/);
+});
+
+test("commons search prefers a file whose title names the registration", async () => {
+  const { commonsSearch } = await import("../src/sources/commons.ts");
+  const page = (index: number, title: string) => ({
+    index,
+    title,
+    imageinfo: [{ thumburl: `https://thumb.wikimedia.org/${index}.jpg` }],
+  });
+  const h = harness((u) =>
+    u.host === "thumb.wikimedia.org"
+      ? new Response(JPEG)
+      : json({
+          query: {
+            pages: { a: page(1, "File:A380 model.jpg"), b: page(2, "File:D-AIMA at FRA.jpg") },
+          },
+        }),
+  );
+  expect((await commonsSearch(h.ctx, "d-aima"))?.pageUrl).toContain("D-AIMA");
 });
