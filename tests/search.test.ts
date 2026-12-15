@@ -30,7 +30,10 @@ test('search("") lists both real sources with signatures; firms unconfigured wit
 });
 
 test("case-insensitive substring over id, op name and descriptions", () => {
-  const ops = (q: string) => search(q, deps()).map((x) => x.op);
+  const ops = (q: string) =>
+    search(q, deps())
+      .filter((x) => x.source === "usgs" || x.source === "firms")
+      .map((x) => x.op);
   expect(ops("FIRE")).toEqual(["hotspots"]);
   expect(ops("quer")).toEqual(["query"]);
   expect(ops("Earthquake")).toEqual(["query"]);

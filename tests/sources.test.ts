@@ -122,6 +122,20 @@ test("arg schemas reject bad input", () => {
   expect(h.safeParse({ bbox: [0, 0, 1, 1], extra: 1 }).success).toBe(false);
 });
 
-test("index contains usgs and firms", () => {
-  expect(sources.map((s) => s.id)).toEqual(expect.arrayContaining(["usgs", "firms"]));
+test("index contains usgs, firms and the show-me sources", () => {
+  expect(sources.map((s) => s.id)).toEqual(
+    expect.arrayContaining([
+      "usgs",
+      "firms",
+      "caltrans",
+      "wsdot",
+      "drivebc",
+      "tfl",
+      "deldot",
+      "worldview",
+      "sentinel2",
+      "vessels",
+      "aircraft",
+    ]),
+  );
 });
