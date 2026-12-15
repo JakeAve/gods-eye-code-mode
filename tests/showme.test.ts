@@ -141,15 +141,20 @@ const hits = near
   .flatMap((r, i) => r.features.map((f: any) => ({ src: names[i], id: f.properties.id, d: f.properties.distanceKm })))
   .sort((a, b) => a.d - b.d);
 let got = 0;
+let next = 0;
 const frames: any[] = [];
-for (const s of [...new Set(hits.map((h) => h.src))]) {
-  if (got >= 4) break;
-  const ids = hits.filter((h) => h.src === s).slice(0, 12).map((h) => h.id);
-  const r = await srcs[s].frames({ ids, limit: 4 - got });
-  for (const f of r.features) {
-    frames.push({ id: f.properties.id, ok: !!f.properties.ref, dropped: f.properties.dropped });
-    if (f.properties.ref) got++;
-  }
+// Nearest first across providers: each round asks for the next (4 - got) nearest ids,
+// grouped by provider, so a dropped camera is replaced by the next nearest one.
+for (let round = 0; round < 3 && got < 4 && next < hits.length; round++) {
+  const batch = hits.slice(next, next + 4 - got);
+  next += batch.length;
+  const bySrc = Object.groupBy(batch, (h) => h.src);
+  const rs = await Promise.all(Object.entries(bySrc).map(([s, hs]) => srcs[s].frames({ ids: hs!.map((h) => h.id) })));
+  for (const r of rs)
+    for (const f of r.features) {
+      frames.push({ id: f.properties.id, ok: !!f.properties.ref, dropped: f.properties.dropped });
+      if (f.properties.ref) got++;
+    }
 }
 return {
   sat: [after.features[0].properties.date, before.features[0].properties.date],
@@ -172,14 +177,15 @@ test("show me: satellite pair plus at most 4 fresh captioned frames across provi
   expect(v.near).toMatchObject({ wsdot: 5, drivebc: 2, caltrans: 0, tfl: 0, deldot: 0 });
   expect(v.frames.filter((f: { ok: boolean }) => f.ok).map((f: { id: string }) => f.id)).toEqual([
     "wsdot-1",
-    "wsdot-2",
-    "wsdot-3",
     "drivebc-10",
+    "wsdot-2",
+    "drivebc-11",
   ]);
   const reason = (id: string) => v.frames.find((f: { id: string }) => f.id === id)?.dropped;
   expect(reason("wsdot-4")).toMatch(/^stale \(\d+ min\)$/);
   expect(reason("wsdot-5")).toBe("not an image");
-  expect(reason("drivebc-11")).toBe("image cap");
+  // Nearest first across providers: the farther wsdot-3 is never asked for.
+  expect(v.frames.some((f: { id: string }) => f.id === "wsdot-3")).toBe(false);
 
   // Both satellite images first, then the frames; at most 6 images in all.
   expect(r.images).toHaveLength(6);
@@ -194,8 +200,9 @@ test("show me: satellite pair plus at most 4 fresh captioned frames across provi
   expect(captions[0]).toMatch(/NASA Worldview \/ GIBS/);
   expect(captions[0]).toContain("2026-12-13");
   expect(captions[1]).toContain("2026-12-03");
-  for (const c of captions.slice(2, 5)) expect(c).toContain("WSDOT Travel Center cameras");
-  expect(captions[5]).toContain("DriveBC");
+  const frameCaps = captions.slice(2);
+  expect(frameCaps.filter((c) => c.includes("WSDOT Travel Center cameras"))).toHaveLength(2);
+  expect(frameCaps.filter((c) => c.includes("DriveBC"))).toHaveLength(2);
   for (const c of captions.slice(2))
     expect(c).toMatch(/^[^.]+\. Captured \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\. /);
 
