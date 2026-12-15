@@ -50,3 +50,7 @@ The key file holds one `NAME=<your key>` line per key (`FIRMS_MAP_KEY`, `AISSTRE
 - **ffmpeg (optional):** DelDOT cameras are HLS streams, so their frames need `ffmpeg` on `PATH` (or `cameras.ffmpegPath` in the config). Without it, DelDOT cameras are left out and every other source still works.
 - **`PLANESPOTTERS_CONTACT` (optional):** a contact (e.g. `you@example.com`) sent only to `api.planespotters.net`, as that API asks. When it is unset, `aircraft.photo` uses Wikimedia Commons instead.
 - **Camera index cache:** each provider's camera list is cached for 24 h (`cameras.indexTtlMs`) under `~/.cache/gods-eye-code-mode/cameras/` (`cameras.cacheDir`). Delete that folder to force a refresh.
+
+## Worktrees
+
+`npm install` in a new git worktree links the main checkout's env file into it and prints which keys are present (yes/no).
