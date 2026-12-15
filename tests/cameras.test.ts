@@ -59,7 +59,7 @@ const provider = (frameStatus = false) =>
     ...(frameStatus
       ? {
           frameStatus: async (c: Camera) => ({
-            capturedAt: new Date(Date.now() - 60_000),
+            capturedAt: new Date(c.id === "fbad" ? Number.NaN : Date.now() - 60_000),
             stale: staleIds.has(c.id),
           }),
         }
@@ -208,9 +208,11 @@ test("frameStatus supplies the time and the stale flag", async () => {
   const src = provider(true);
   staleIds.add("fake-2");
   respond["fake-1"] = () => new Response(JPEG); // no Last-Modified
-  const out = props(await run(src, "frames", { ids: ["fake-1", "fake-2"] }));
+  catalog.push(cam("fbad", 47.6, -122.3));
+  const out = props(await run(src, "frames", { ids: ["fake-1", "fake-2", "fbad"] }));
   expect(out[0]).toMatchObject({ ref: "ref1", ageSeconds: 60 });
   expect(out[1]?.dropped).toBe("flagged stale");
+  expect(out[2]?.dropped).toBe("age unknown");
 });
 
 test("frames: the 7th image and a putImage cap error are image cap", async () => {

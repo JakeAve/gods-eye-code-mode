@@ -232,7 +232,7 @@ export function cameraSource(p: CameraProvider): Source {
             props.attribution = p.attribution;
             let dropped = typeof frame === "string" ? frame : undefined;
             if (typeof frame === "object") {
-              if (frame.capturedAt) {
+              if (frame.capturedAt && !Number.isNaN(frame.capturedAt.getTime())) {
                 const ageMs = Math.max(0, Date.now() - frame.capturedAt.getTime());
                 props.capturedAt = frame.capturedAt.toISOString();
                 props.ageSeconds = Math.round(ageMs / 1000);
