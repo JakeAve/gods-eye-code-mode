@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { loadConfig } from "./config.ts";
+import { createServer } from "./server.ts";
+import { sources } from "./sources/index.ts";
+
+// stdout carries MCP frames only; everything else goes to stderr.
+const log = (line: string) => console.error(line);
+
+let config;
+try {
+  config = loadConfig(process.argv.slice(2));
+} catch (e) {
+  log(e instanceof Error ? e.message : String(e));
+  process.exit(1);
+}
+
+await createServer({ config, sources, env: process.env, log }).connect(new StdioServerTransport());

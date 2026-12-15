@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "runtime": {
+      "default": "quickjs",
+      "type": "string",
+      "const": "quickjs"
+    },
+    "userAgent": {
+      "default": "Mozilla/5.0 (compatible; data-client)",
+      "type": "string",
+      "minLength": 1
+    },
+    "opTimeoutMs": {
+      "default": 20000,
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 300000
+    },
+    "cacheTtlMs": {
+      "default": 60000,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "wallClockMs": {
+          "default": 60000,
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 300000
+        },
+        "cpuMs": {
+          "default": 5000,
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 300000
+        },
+        "memoryMb": {
+          "default": 128,
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 1024
+        },
+        "stackKb": {
+          "default": 64,
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 1024
+        },
+        "logBytes": {
+          "default": 65536,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bridgeCalls": {
+          "default": 200,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "concurrentFetches": {
+          "default": 8,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "responseBytes": {
+          "default": 5242880,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "images": {
+          "default": 6,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "imageBytes": {
+          "default": 614400,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "valueBytes": {
+          "default": 102400,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "redirects": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cacheBytes": {
+          "default": 33554432,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "errorBytes": {
+          "default": 1024,
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 65536
+        }
+      },
+      "required": [
+        "wallClockMs",
+        "cpuMs",
+        "memoryMb",
+        "stackKb",
+        "logBytes",
+        "bridgeCalls",
+        "concurrentFetches",
+        "responseBytes",
+        "images",
+        "imageBytes",
+        "valueBytes",
+        "redirects",
+        "cacheBytes",
+        "errorBytes"
+      ],
+      "additionalProperties": false
+    },
+    "sources": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "timeoutMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 300000
+          },
+          "cacheTtlMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rateLimit": {
+            "type": "object",
+            "properties": {
+              "requests": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "perMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 86400000
+              }
+            },
+            "required": ["requests", "perMs"],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["runtime", "userAgent", "opTimeoutMs", "cacheTtlMs", "limits", "sources"],
+  "additionalProperties": false
+}
