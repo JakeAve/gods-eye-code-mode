@@ -6,8 +6,9 @@ Code mode for the free APIs listed in `free-apis.md` (from gods-eye). Requires N
 
 This repo ships a project `.mcp.json` for Claude Code. Build first (`npm run build`), then give Claude Code the key without pasting it into any MCP config:
 
-- put it in the gitignored `.claude/settings.local.json` as `{ "env": { "FIRMS_MAP_KEY": "<your key>" } }` (Claude Code applies settings `env` to its own environment), or
-- export `FIRMS_MAP_KEY` in the shell that launches Claude Code.
+- put it in the gitignored `.claude/settings.local.json` as `{ "env": { "FIRMS_MAP_KEY": "<your key>" } }` (Claude Code applies settings `env` to its own environment),
+- export `FIRMS_MAP_KEY` in the shell that launches Claude Code, or
+- put `NAME=<your key>` lines in a gitignored `.env` in the directory the server starts in (the repo root for `.mcp.json`). The server loads it at startup; variables already in the environment win.
 
 Approve the project server when Claude Code asks on first use.
 

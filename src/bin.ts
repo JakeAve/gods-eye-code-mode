@@ -7,6 +7,13 @@ import { sources } from "./sources/index.ts";
 // stdout carries MCP frames only; everything else goes to stderr.
 const log = (line: string) => console.error(line);
 
+// Keys may live in a dotenv file in the cwd; vars already in the environment win.
+try {
+  process.loadEnvFile();
+} catch (e) {
+  if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+}
+
 let config;
 try {
   config = loadConfig(process.argv.slice(2));
