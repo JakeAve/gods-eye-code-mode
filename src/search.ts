@@ -12,6 +12,8 @@ export function search(
   description: string;
   attribution: string;
   configured: boolean;
+  /** Only for a source with `contactHost`: whether the contact is set. */
+  contact?: boolean;
 }[] {
   const q = query.trim().toLowerCase();
   return deps.sources.flatMap((s) =>
@@ -26,6 +28,7 @@ export function search(
         description: op.description,
         attribution: s.attribution,
         configured: deps.host.configured(s),
+        ...(s.contactHost ? { contact: deps.host.contact(s) } : {}),
       })),
   );
 }

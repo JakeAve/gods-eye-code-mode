@@ -1,8 +1,10 @@
 import { expect, test } from "vite-plus/test";
+import { z } from "zod";
 import { createHost } from "../src/bridge.ts";
 import { configSchema } from "../src/config.ts";
 import { search } from "../src/search.ts";
 import { sources } from "../src/sources/index.ts";
+import type { Source } from "../src/sources/types.ts";
 
 const deps = (env: Record<string, string> = {}) => ({
   sources,
@@ -21,8 +23,10 @@ test('search("") lists real sources with signatures; firms unconfigured without 
   }
   expect(r.find((x) => x.source === "usgs")!.configured).toBe(true);
   expect(r.find((x) => x.source === "firms")!.configured).toBe(false);
-  const keyed = deps({ FIRMS_MAP_KEY: "k", AISSTREAM_API_KEY: "k" });
-  expect(search("", keyed).every((x) => x.configured)).toBe(true);
+  const keyed = search("", deps({ FIRMS_MAP_KEY: "k", AISSTREAM_API_KEY: "k" }));
+  for (const id of ["firms", "ais"])
+    expect(keyed.find((x) => x.source === id)!.configured).toBe(true);
+  expect(r.some((x) => "contact" in x && x.source === "usgs")).toBe(false);
 });
 
 test("case-insensitive substring over id, op name and descriptions", () => {
@@ -35,4 +39,26 @@ test("case-insensitive substring over id, op name and descriptions", () => {
   expect(ops("Earthquake")).toEqual(["query"]);
   expect(ops("usgs")).toEqual(["query"]);
   expect(ops("no such thing")).toEqual([]);
+});
+
+test("a source with contactHost shows contact: false, then true once the contact is set", () => {
+  const spot: Source = {
+    id: "spot",
+    description: "aircraft photos",
+    attribution: "Spot",
+    rateLimit: { requests: 1, perMs: 1000 },
+    contactHost: "api.spot.test",
+    ops: {
+      photo: { description: "", signature: "", args: z.strictObject({}), run: async () => [] },
+    },
+  };
+  const rows = (env: Record<string, string>) =>
+    search("aircraft", {
+      sources: [spot],
+      host: createHost({ config: configSchema.parse({}), sources: [spot], env, log: () => {} }),
+    });
+  expect(rows({})).toMatchObject([{ source: "spot", contact: false }]);
+  expect(rows({ PLANESPOTTERS_CONTACT: "me@contact.test" })).toMatchObject([
+    { source: "spot", contact: true },
+  ]);
 });

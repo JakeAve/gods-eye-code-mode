@@ -6,8 +6,10 @@ import type { BridgeResult, OpContext, RateLimit, Source } from "./sources/types
 export interface Host {
   forRun(runId: string): { bridge: Bridge; imageRefs(): string[]; release(): void };
   redact(text: string): string;
-  takeImage(ref: string): { data: Uint8Array; mimeType: string } | undefined;
+  takeImage(ref: string): { data: Uint8Array; mimeType: string; caption?: string } | undefined;
   configured(source: Source): boolean;
+  /** Whether the contact value is set, for a source with `contactHost`. */
+  contact(source: Source): boolean;
 }
 
 const MARKER = "[REDACTED]";
@@ -63,6 +65,12 @@ export function createHost(deps: {
   };
   const keyOf = (s: Source) => (s.keyEnv && env[s.keyEnv]) || undefined;
   for (const s of deps.sources) addSecret(keyOf(s) ?? "");
+  const { contactEnv } = config.planespotters;
+  const contact = env[contactEnv] || undefined;
+  // Never echo the value: it is a secret and may be malformed.
+  if (contact !== undefined && (contact.length < 6 || /[\r\n]/.test(contact)))
+    throw new Error(`${contactEnv} must be at least 6 characters on one line`);
+  addSecret(contact ?? "");
 
   const redact = (text: string) => {
     for (const s of [...secrets].sort((a, b) => b.length - a.length))
@@ -95,7 +103,7 @@ export function createHost(deps: {
     cache.set(k, { expires, size, result });
     cacheUsed += size;
   }
-  const images = new Map<string, { data: Uint8Array; mimeType: string }>();
+  const images = new Map<string, { data: Uint8Array; mimeType: string; caption?: string }>();
 
   async function takeToken(b: { tokens: number; t: number }, rl: RateLimit, signal: AbortSignal) {
     for (;;) {
@@ -110,14 +118,20 @@ export function createHost(deps: {
     }
   }
 
-  function makeFetch(signal: AbortSignal): OpContext["fetch"] {
+  function makeFetch(signal: AbortSignal, source: Source): OpContext["fetch"] {
     return async (url, init) => {
       const headers = new Headers(init?.headers);
-      headers.set("User-Agent", config.userAgent);
       let current = new URL(url);
       if (current.protocol !== "https:" && current.protocol !== "http:")
         throw new Error(`refused scheme ${current.protocol}`);
       for (let hops = 0; ; hops++) {
+        // Per hop: only the source's contact host ever sees the contact.
+        let ua = config.userAgent;
+        if (current.protocol === "https:" && current.host === source.contactHost) {
+          if (!contact) throw new Error("contact not configured");
+          ua = `${config.userAgent} contact: ${contact}`;
+        }
+        headers.set("User-Agent", ua);
         const res = await doFetch(current, { ...init, headers, redirect: "manual", signal });
         const location = res.headers.get("location");
         if (String(res.status).startsWith("3") && location) {
@@ -145,17 +159,22 @@ export function createHost(deps: {
           }
         }
         // Null-body statuses (204, 304) reject any body, even an empty one.
-        return new Response(chunks.length ? Buffer.concat(chunks) : null, {
+        const out = new Response(chunks.length ? Buffer.concat(chunks) : null, {
           status: res.status,
           statusText: res.statusText,
           headers: res.headers,
         });
+        // A built Response has url "": report the final hop so ops can re-check their allow-list.
+        Object.defineProperty(out, "url", { value: current.href });
+        return out;
       }
     };
   }
 
   function forRun(runId: string) {
     const refs: string[] = [];
+    // Never decremented: a failed call's images are dropped but stay charged.
+    let imageCount = 0;
     let calls = 0;
     let active = 0;
     let imageBytes = 0;
@@ -226,27 +245,36 @@ export function createHost(deps: {
       if (signal.aborted) onAbort();
       signal.addEventListener("abort", onAbort, { once: true });
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const callRefs: string[] = [];
+      let ok = false;
       let usedImage = false;
+      let refusedImage = false; // a budget refusal makes the result run-specific: never cached
       let settled = false;
       try {
         await takeToken(entry.bucket, entry.rateLimit, signal);
         const ctx: OpContext = {
-          fetch: makeFetch(ac.signal),
+          fetch: makeFetch(ac.signal, source),
           key,
           signal: ac.signal,
           addSecret,
           config,
           putImage(bytes, mimeType) {
             if (settled || released) throw new Error("call already finished");
-            if (refs.length >= limits.images)
-              throw new Error(`image limit ${limits.images} reached`);
-            if (imageBytes + bytes.byteLength > limits.imageBytes)
-              throw new Error(`image bytes over ${limits.imageBytes}`);
+            if (imageCount >= limits.images || imageBytes + bytes.byteLength > limits.imageBytes) {
+              refusedImage = true;
+              throw new Error(
+                imageCount >= limits.images
+                  ? `image limit ${limits.images} reached`
+                  : `image bytes over ${limits.imageBytes}`,
+              );
+            }
             usedImage = true;
+            imageCount++;
             imageBytes += bytes.byteLength;
             const ref = randomUUID();
             images.set(ref, { data: bytes, mimeType });
             refs.push(ref);
+            callRefs.push(ref);
             return ref;
           },
         };
@@ -260,11 +288,23 @@ export function createHost(deps: {
         if (out === "timeout")
           return { result: { ...base, features: [], timedOut: true }, hit: false };
         const result: BridgeResult = { ...base, features: out };
-        if (!usedImage && entry.cacheTtlMs > 0)
+        // Every image leaves with a caption: the op's own, else the source's attribution.
+        for (const ref of callRefs) {
+          const caption = out.find((f) => f?.properties?.ref === ref)?.properties.caption;
+          const img = images.get(ref); // gone if the run was released meanwhile
+          if (img) img.caption = clip(typeof caption === "string" ? caption : source.attribution);
+        }
+        ok = true;
+        if (!usedImage && !refusedImage && entry.cacheTtlMs > 0)
           cachePut(cacheKey, Date.now() + entry.cacheTtlMs, result);
         return { result, hit: false };
       } finally {
         settled = true;
+        if (!ok)
+          for (const ref of callRefs) {
+            images.delete(ref);
+            refs.splice(refs.indexOf(ref), 1);
+          }
         clearTimeout(timer);
         ac.abort();
         signal.removeEventListener("abort", onAbort);
@@ -317,5 +357,6 @@ export function createHost(deps: {
       return img;
     },
     configured: (s) => !s.keyEnv || !!env[s.keyEnv],
+    contact: (s) => !!s.contactHost && !!contact,
   };
 }

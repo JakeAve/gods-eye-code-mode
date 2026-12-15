@@ -67,6 +67,9 @@ test("out-of-bounds and unknown keys are rejected", () => {
     { sources: { s: { timeoutMs: 2 ** 31 } } },
     { nope: 1 },
     { limits: { nope: 1 } },
+    { cameras: { ffmpegTimeoutMs: 9_000 } },
+    { cameras: { maxAgeMinutes: 1441 } },
+    { planespotters: { contactEnv: "BAD-NAME" } },
   ]) {
     expect(() => configSchema.parse(bad)).toThrow();
   }

@@ -5,6 +5,7 @@ import { configSchema } from "../src/config.ts";
 import { execute } from "../src/execute.ts";
 import { buildPrelude } from "../src/prelude.ts";
 import { createQuickjsRuntime } from "../src/runtime/quickjs.ts";
+import { executeContent } from "../src/server.ts";
 import { sources as real } from "../src/sources/index.ts";
 import type { Source } from "../src/sources/types.ts";
 import { briefScript } from "./stub.ts";
@@ -31,7 +32,7 @@ const fake: Source = {
       args: z.strictObject({}),
       async run(_a, ctx) {
         const ref = ctx.putImage(new Uint8Array([1, 2, 3]), "image/png");
-        return [{ type: "Feature", geometry: null, properties: { ref } }];
+        return [{ type: "Feature", geometry: null, properties: { ref, caption: "Cam 1\n12:00" } }];
       },
     },
   },
@@ -180,8 +181,23 @@ test("an image op's ref comes back as base64 in images", async () => {
   expect(r).toMatchObject({
     ok: true,
     text: "1",
-    images: [{ data: Buffer.from([1, 2, 3]).toString("base64"), mimeType: "image/png" }],
+    images: [
+      {
+        data: Buffer.from([1, 2, 3]).toString("base64"),
+        mimeType: "image/png",
+        caption: "Cam 1 12:00",
+      },
+    ],
   });
+});
+
+test("each image's caption is a text block right before it in the MCP content", async () => {
+  const r = await setup().run("await fake.img({});\nreturn 1");
+  expect(executeContent(r)).toEqual([
+    { type: "text", text: "1" },
+    { type: "text", text: "Cam 1 12:00" },
+    { type: "image", data: Buffer.from([1, 2, 3]).toString("base64"), mimeType: "image/png" },
+  ]);
 });
 
 test("concurrent executes keep separate call counts", async () => {

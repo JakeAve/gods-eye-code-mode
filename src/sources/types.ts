@@ -51,6 +51,8 @@ export interface Source {
   /** The provider's published limit; config may tighten it, never loosen it. */
   rateLimit: RateLimit;
   keyEnv?: string;
+  /** Requests to exactly this host (https) carry the contact UA; refused when it is unset. */
+  contactHost?: string;
   ops: Record<string, Op>;
 }
 

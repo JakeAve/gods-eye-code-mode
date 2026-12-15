@@ -46,7 +46,17 @@ describe.skipIf(!hasBin)("built bin, offline", () => {
         text(await client.callTool({ name: "search", arguments: { query: "" } })),
       );
       const ids = new Set(found.map((f: { source: string }) => f.source));
-      for (const id of ["usgs", "firms", "photon", "openmeteo", "news", "ais"])
+      for (const id of [
+        "usgs",
+        "firms",
+        "photon",
+        "openmeteo",
+        "news",
+        "ais",
+        "wsdot",
+        "worldview",
+        "aircraft",
+      ])
         expect(ids).toContain(id);
 
       const r = await client.callTool({ name: "execute", arguments: { code: "return 1 + 1" } });

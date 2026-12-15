@@ -123,6 +123,23 @@ test("arg schemas reject bad input", () => {
 
 test("index contains every source once", () => {
   const ids = sources.map((s) => s.id);
-  expect(ids).toEqual(expect.arrayContaining(["usgs", "firms", "photon", "news", "ais"]));
+  expect(ids).toEqual(
+    expect.arrayContaining([
+      "usgs",
+      "firms",
+      "photon",
+      "news",
+      "ais",
+      "caltrans",
+      "wsdot",
+      "drivebc",
+      "tfl",
+      "deldot",
+      "worldview",
+      "sentinel2",
+      "vessels",
+      "aircraft",
+    ]),
+  );
   expect(new Set(ids).size).toBe(ids.length);
 });
