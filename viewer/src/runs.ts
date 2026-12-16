@@ -34,6 +34,15 @@ export type Run = {
   calls: Call[];
 };
 
+/** A question asked from the page (POST /ask), as GET /ask reports it. */
+export type Ask = {
+  prompt: string;
+  status: "running" | "done" | "failed";
+  started: number;
+  answer?: string;
+  error?: string;
+};
+
 /** The execute call's arguments as far as the model has written them (the watch-code mod's file). */
 export type Draft = { id: string; time: string; json: string; updated: number };
 

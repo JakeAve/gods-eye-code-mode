@@ -41,6 +41,16 @@ Start Claude Code in this folder and approve the `gods-eye-code-mode` server fro
 
 The script shows in a viewer at http://localhost:4545. The desktop app opens it for you; in a terminal, run `npm run viewer` and open that address.
 
+## Ask from the viewer
+
+The viewer's prompt box runs the question with `claude -p` in this folder, with only `search` and `execute` allowed, so no Claude session needs to be open. It needs a build (`npm run build`) and a token:
+
+```bash
+claude setup-token
+```
+
+Put the token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=...`. The viewer reads only that key from the file and passes Claude no other one; it also drops any `ANTHROPIC_*` variable, which would bill an API key instead. One question runs at a time.
+
 ## Run it from another MCP client
 
 Use absolute paths, and keep the keys (same format as above) in a file outside git:
