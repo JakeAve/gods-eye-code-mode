@@ -1,5 +1,6 @@
 import { adsb } from "./adsb.ts";
 import { ais } from "./ais.ts";
+import { celestrak } from "./celestrak.ts";
 import { eonet } from "./eonet.ts";
 import { firms } from "./firms.ts";
 import { gdacs } from "./gdacs.ts";
@@ -41,4 +42,5 @@ export const sources: Source[] = [
   sentinel2,
   vessels,
   aircraft,
+  celestrak,
 ];

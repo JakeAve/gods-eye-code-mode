@@ -120,6 +120,11 @@ const gdacs = z.strictObject({
   windowDays: z.number().int().min(1).max(365).default(14),
 });
 
+const celestrak = z.strictObject({
+  // CelesTrak updates every two hours; do not lower this without a reason.
+  cacheTtlMs: z.number().int().positive().default(7_200_000),
+});
+
 // Slack between the AIS window closing and the op timing out.
 const AIS_MARGIN_MS = 2_000;
 
@@ -143,6 +148,7 @@ export const configSchema = z
       .default({}),
     cameras: cameras.prefault({}),
     imagery: imagery.prefault({}),
+    celestrak: celestrak.prefault({}),
     planespotters: planespotters.prefault({}),
     ais: ais.prefault({}),
     gdacs: gdacs.prefault({}),

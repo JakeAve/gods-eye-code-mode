@@ -43,6 +43,10 @@ The key file holds one `NAME=<your key>` line per key (`FIRMS_MAP_KEY`, `AISSTRE
 
 `--config` is optional (see `config.schema.json`). CPU-bound script code is cut at `limits.cpuMs` (time spent in synchronous script code, default 5 s), so a busy loop cannot hold the server for the whole wall clock. Both limits are soft against long-running native built-ins: a single long built-in call cannot be interrupted mid-call, though a run that finishes late still returns `ok: false`.
 
+## Satellites overhead
+
+`celestrak.overhead` lists the satellites above a place. Positions are computed from CelesTrak element sets, cached under `~/.cache/gods-eye-code-mode/celestrak/` for two hours (`celestrak.cacheTtlMs`).
+
 ## Show me
 
 `execute` can return images: before/after satellite snapshots (`worldview`, `sentinel2`), live traffic camera frames (`caltrans`, `wsdot`, `drivebc`, `tfl`, `deldot`) and vessel or aircraft photos (`vessels`, `aircraft`). Each image comes with a caption naming its attribution and capture time, and stale or broken camera frames are dropped with a reason.
