@@ -364,6 +364,17 @@
       },
       "required": ["listTtlMs", "windowDays"],
       "additionalProperties": false
+    },
+    "telemetry": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "default": "~/.cache/gods-eye-code-mode/traces.jsonl",
+          "type": "string"
+        }
+      },
+      "required": ["file"],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -378,7 +389,8 @@
     "celestrak",
     "planespotters",
     "ais",
-    "gdacs"
+    "gdacs",
+    "telemetry"
   ],
   "additionalProperties": false
 }

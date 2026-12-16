@@ -43,6 +43,14 @@ The key file holds one `NAME=<your key>` line per key (`FIRMS_MAP_KEY`, `AISSTRE
 
 `--config` is optional (see `config.schema.json`). CPU-bound script code is cut at `limits.cpuMs` (time spent in synchronous script code, default 5 s), so a busy loop cannot hold the server for the whole wall clock. Both limits are soft against long-running native built-ins: a single long built-in call cannot be interrupted mid-call, though a run that finishes late still returns `ok: false`.
 
+## Traces
+
+The server records OpenTelemetry traces: one `tools/call execute` span per run, holding the script and its result, with a child span per source call (args, outcome, cache hit). Keys are redacted. Spans are appended as JSON lines to `~/.cache/gods-eye-code-mode/traces.jsonl` (`telemetry.file` in the config; `""` turns it off; the file is not rotated). They also go over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+```bash
+tail -f ~/.cache/gods-eye-code-mode/traces.jsonl
+```
+
 ## Satellites overhead
 
 `celestrak.overhead` lists the satellites above a place. Positions are computed from CelesTrak element sets, cached under `~/.cache/gods-eye-code-mode/celestrak/` for two hours (`celestrak.cacheTtlMs`).

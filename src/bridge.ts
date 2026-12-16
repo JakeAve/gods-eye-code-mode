@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { context, SpanStatusCode } from "@opentelemetry/api";
 import { type Config, resolveSource } from "./config.ts";
 import type { Bridge } from "./runtime/types.ts";
 import type { BridgeResult, OpContext, RateLimit, Source } from "./sources/types.ts";
+import { tracer } from "./telemetry.ts";
 
 export interface Host {
   forRun(runId: string): { bridge: Bridge; imageRefs(): string[]; release(): void };
@@ -172,6 +174,8 @@ export function createHost(deps: {
   }
 
   function forRun(runId: string) {
+    // Taken here, not per call: the guest's callbacks need not keep the async context.
+    const parent = context.active();
     const refs: string[] = [];
     // Never decremented: a failed call's images are dropped but stay charged.
     let imageCount = 0;
@@ -316,7 +320,11 @@ export function createHost(deps: {
       const started = Date.now();
       let outcome = "error";
       let hit = false;
+      const name = clip(`${String(c?.source)}.${String(c?.op)}`);
+      const span = tracer.startSpan(name, {}, parent);
       try {
+        // Guest-controlled, so capped like every other logged value.
+        span.setAttribute("bridge.args", clip(JSON.stringify(c?.args) ?? "undefined"));
         const r = await call(c, signal);
         hit = r.hit;
         outcome = r.result.timedOut ? "timeout" : `ok ${r.result.features.length} features`;
@@ -325,11 +333,14 @@ export function createHost(deps: {
       } catch (e) {
         const message = clip(e instanceof Error ? e.message : String(e));
         outcome = `error: ${message}`;
+        span.setStatus({ code: SpanStatusCode.ERROR, message });
         // Only the redacted message crosses: no cause, no host stack.
         const err = new Error(message);
         err.stack = message;
         throw err;
       } finally {
+        span.setAttributes({ "bridge.cache_hit": hit, "bridge.outcome": outcome });
+        span.end();
         log(
           clip(
             `${runId} ${String(c?.source)}.${String(c?.op)} ${Date.now() - started}ms cache=${hit ? "hit" : "miss"} ${outcome}`,
