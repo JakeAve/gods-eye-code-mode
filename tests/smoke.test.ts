@@ -17,7 +17,11 @@ const key = process.env.FIRMS_MAP_KEY;
 const aisKey = process.env.AISSTREAM_API_KEY;
 const live = !!process.env.LIVE;
 
-async function connect(args: string[] = [], extra: Record<string, string> = {}) {
+// Test runs must not land in the user's trace file.
+const quiet = join(mkdtempSync(join(tmpdir(), "smoke-")), "quiet.json");
+writeFileSync(quiet, JSON.stringify({ telemetry: { file: "" } }));
+
+async function connect(args = ["--config", quiet], extra: Record<string, string> = {}) {
   const client = new Client({ name: "smoke", version: "0.0.0" });
   await client.connect(
     new StdioClientTransport({
@@ -76,7 +80,7 @@ describe.skipIf(!hasBin)("built bin, offline", () => {
 
 describe.skipIf(!hasBin || !key || !live)("built bin, live", () => {
   test("usgs and firms in parallel", { timeout: 90_000 }, async () => {
-    const client = await connect([], { FIRMS_MAP_KEY: key! });
+    const client = await connect(undefined, { FIRMS_MAP_KEY: key! });
     try {
       const started = Date.now();
       const code = `
@@ -103,7 +107,7 @@ describe.skipIf(!hasBin || !live)("built bin, live brief", () => {
     const extra: Record<string, string> = {};
     if (key) extra.FIRMS_MAP_KEY = key;
     if (aisKey) extra.AISSTREAM_API_KEY = aisKey;
-    const client = await connect([], extra);
+    const client = await connect(undefined, extra);
     try {
       const started = Date.now();
       const r = await client.callTool(

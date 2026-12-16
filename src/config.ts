@@ -120,6 +120,11 @@ const gdacs = z.strictObject({
   windowDays: z.number().int().min(1).max(365).default(14),
 });
 
+const telemetry = z.strictObject({
+  // Trace file, one JSON line per span; "" turns it off. "~" is expanded at use.
+  file: z.string().default("~/.cache/gods-eye-code-mode/traces.jsonl"),
+});
+
 // Slack between the AIS window closing and the op timing out.
 const AIS_MARGIN_MS = 2_000;
 
@@ -146,6 +151,7 @@ export const configSchema = z
     planespotters: planespotters.prefault({}),
     ais: ais.prefault({}),
     gdacs: gdacs.prefault({}),
+    telemetry: telemetry.prefault({}),
   })
   .refine(
     (c) =>
