@@ -12,12 +12,20 @@
   // highlight.js escapes the source, so its output is safe to insert as HTML.
   const lines = $derived(splitLines(hljs.highlight(run.code, { language: "typescript" }).value));
   const source = $derived(run.code.split("\n"));
+
+  // While the script is being written, keep its newest line in view.
+  let code = $state<HTMLElement>();
+  $effect(() => {
+    if (run.status === "writing" && lines.length)
+      code?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  });
   const open = $derived(run.calls.find((c) => c.id === openId));
   const end = $derived(Math.max(run.ms, ...run.calls.map((c) => c.at + c.ms), 1));
   const slowest = $derived([...run.calls].sort((a, b) => b.ms - a.ms)[0]);
   const failed = $derived(run.calls.filter((c) => c.failed).length);
   const finished = $derived(run.status === "ok" || run.status === "failed");
   const titles = {
+    writing: "Writing the script for",
     running: "Running for",
     ok: "Succeeded in",
     failed: "Failed in",
@@ -30,7 +38,7 @@
     {titles[run.status]}
     {run.status === "unfinished" ? "" : duration(run.ms)}
   </h1>
-  <ul class="muted">
+  {#if run.status !== "writing"}<ul class="muted">
     <li>
       {run.calls.length} source calls{run.status === "running" ? " finished" : ""}{#if failed}, <span
           class="bad">{failed} failed</span
@@ -44,14 +52,14 @@
       </li>
     {/if}
     {#if finished}<li>{run.images} images, size not recorded</li>{/if}
-  </ul>
+  </ul>{/if}
   {#if run.status === "failed"}<pre class="error bad">{run.result}</pre>{/if}
 </div>
 
 <div class="work">
   <section>
     <h2>Script</h2>
-    <pre class="code">{#each lines as html, i (i)}<span
+    <pre class="code" bind:this={code}>{#each lines as html, i (i)}<span
           class="line"
           class:hit={open && source[i]?.includes(`${open.name}(`)}
           ><i>{i + 1}</i><span>{@html html || " "}</span></span

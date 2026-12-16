@@ -1,18 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import RunDetail from "./RunDetail.svelte";
-  import { parseLines, toRuns, type Line } from "./runs.ts";
+  import { parseLines, toRuns, type Draft, type Line } from "./runs.ts";
   import { clock, duration, used } from "./format.ts";
 
   // ponytail: keeps the last 5000 lines in the page and regroups them all on each update.
   const KEEP = 5000;
 
   let lines = $state.raw<Line[]>([]);
+  let draft = $state.raw<Draft>();
   let now = $state(Date.now());
   let picked = $state<string>();
   let connected = $state(true);
 
-  const runs = $derived(toRuns(lines, now));
+  const runs = $derived(toRuns(lines, now, draft));
   // Follows the newest run until one is picked from the list.
   const run = $derived(runs.find((r) => r.id === picked) ?? runs[0]);
 
@@ -37,12 +38,18 @@
         const reset = response.headers.get("x-reset") === "true";
         offset = Number(response.headers.get("x-next-offset"));
         if (reset || added.length) lines = [...(reset ? [] : lines), ...added].slice(-KEEP);
+        const text = await (await fetch("/draft")).text();
+        // Empty or half-written mid-rewrite: keep the last good one. toRuns retires a stale draft.
+        try {
+          draft = JSON.parse(text) as Draft;
+        } catch {}
         connected = true;
       } catch {
         connected = false;
       }
       now = Date.now();
-      if (!stopped) timer = window.setTimeout(poll, 500);
+      // Faster while a script is being written, so it grows a few characters at a time.
+      if (!stopped) timer = window.setTimeout(poll, runs[0]?.status === "writing" ? 100 : 500);
     }
     void poll();
     return () => {
@@ -73,7 +80,7 @@
         <span class="row">
           <span>{clock(r.time)}</span>
           <span class={r.status === "failed" || r.status === "unfinished" ? "bad" : "muted"}>
-            {#if r.status === "failed"}failed ·{:else if r.status === "running"}running ·{/if}
+            {#if r.status === "failed"}failed ·{:else if r.status === "running"}running ·{:else if r.status === "writing"}writing ·{/if}
             {r.status === "unfinished" ? "never finished" : duration(r.ms)}
           </span>
         </span>

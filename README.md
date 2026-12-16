@@ -55,6 +55,8 @@ npm run viewer
 
 In Claude Code, `/watch-code <question>` does that and runs the question. The viewer listens on this machine only.
 
+The `watch-code` skill folder is also a Claude Code mod (`watch-code@skills-dir`, loaded in sessions started in this folder once it is trusted). It writes the `execute` script to `~/.cache/gods-eye-code-mode/draft.json` while Claude writes it, so the viewer shows the script being typed before the run starts.
+
 ## Satellites overhead
 
 `celestrak.overhead` lists the satellites above a place. Positions are computed from CelesTrak element sets, cached under `~/.cache/gods-eye-code-mode/celestrak/` for two hours (`celestrak.cacheTtlMs`).

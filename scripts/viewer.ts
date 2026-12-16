@@ -4,7 +4,7 @@
  */
 import { open, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, resolve, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import { tracePath } from "../src/telemetry.ts";
 
@@ -66,6 +66,14 @@ export function createViewer({ traceFile, assets }: { traceFile: string; assets:
         "x-reset": String(reset),
       });
       return void res.end(text);
+    }
+    if (url.pathname === "/draft") {
+      // The watch-code mod rewrites it whole and not atomically: the page skips a half-written one.
+      const body = await readFile(join(dirname(traceFile), "draft.json")).catch((e) => {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+        throw e;
+      });
+      return void res.writeHead(200, { "content-type": "application/json" }).end(body);
     }
     const path = resolve(assets, `.${url.pathname === "/" ? "/index.html" : url.pathname}`);
     const type = types[extname(path)];
