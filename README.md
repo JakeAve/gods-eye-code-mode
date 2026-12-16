@@ -51,6 +51,10 @@ The server records OpenTelemetry traces: one `tools/call execute` span per run, 
 tail -f ~/.cache/gods-eye-code-mode/traces.jsonl
 ```
 
+## Satellites overhead
+
+`celestrak.overhead` lists the satellites above a place. Positions are computed from CelesTrak element sets, cached under `~/.cache/gods-eye-code-mode/celestrak/` for two hours (`celestrak.cacheTtlMs`).
+
 ## Show me
 
 `execute` can return images: before/after satellite snapshots (`worldview`, `sentinel2`), live traffic camera frames (`caltrans`, `wsdot`, `drivebc`, `tfl`, `deldot`) and vessel or aircraft photos (`vessels`, `aircraft`). Each image comes with a caption naming its attribution and capture time, and stale or broken camera frames are dropped with a reason.

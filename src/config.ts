@@ -120,6 +120,11 @@ const gdacs = z.strictObject({
   windowDays: z.number().int().min(1).max(365).default(14),
 });
 
+const celestrak = z.strictObject({
+  // CelesTrak updates every two hours; do not lower this without a reason.
+  cacheTtlMs: z.number().int().positive().default(7_200_000),
+});
+
 const telemetry = z.strictObject({
   // Trace file, one JSON line per span; "" turns it off. "~" is expanded at use.
   file: z.string().default("~/.cache/gods-eye-code-mode/traces.jsonl"),
@@ -148,6 +153,7 @@ export const configSchema = z
       .default({}),
     cameras: cameras.prefault({}),
     imagery: imagery.prefault({}),
+    celestrak: celestrak.prefault({}),
     planespotters: planespotters.prefault({}),
     ais: ais.prefault({}),
     gdacs: gdacs.prefault({}),
