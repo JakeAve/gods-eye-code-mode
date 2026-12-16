@@ -13,11 +13,16 @@
   const lines = $derived(splitLines(hljs.highlight(run.code, { language: "typescript" }).value));
   const source = $derived(run.code.split("\n"));
 
-  // While the script is being written, keep its newest line in view.
+  // While the script is being written, keep its newest line in view, unless the reader scrolled
+  // up: one of the last few lines must still be on screen to keep following.
   let code = $state<HTMLElement>();
   $effect(() => {
-    if (run.status === "writing" && lines.length)
-      code?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    const rows = code?.children;
+    const pane = code?.closest("main");
+    if (run.status !== "writing" || !lines.length || !rows?.length || !pane) return;
+    const near = rows[Math.max(0, rows.length - 8)]!;
+    if (near.getBoundingClientRect().top < pane.getBoundingClientRect().bottom)
+      rows[rows.length - 1]!.scrollIntoView({ block: "nearest" });
   });
   const open = $derived(run.calls.find((c) => c.id === openId));
   const end = $derived(Math.max(run.ms, ...run.calls.map((c) => c.at + c.ms), 1));
