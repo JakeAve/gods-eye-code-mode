@@ -8,6 +8,7 @@ import { createQuickjsRuntime } from "./runtime/quickjs.ts";
 import type { Runtime } from "./runtime/types.ts";
 import { search } from "./search.ts";
 import type { Source } from "./sources/types.ts";
+import { tracer } from "./telemetry.ts";
 
 /** The one runtime switch: add a case here to swap the sandbox. */
 const runtimes: Record<Config["runtime"], () => Runtime> = { quickjs: createQuickjsRuntime };
@@ -31,9 +32,19 @@ export function createServer(deps: {
         "Find data sources and their operations. Returns each op's TypeScript signature, description, attribution and whether it is configured. Empty query lists all.",
       inputSchema: z.object({ query: z.string().describe("Substring; empty lists everything") }),
     },
-    async ({ query }) => ({
-      content: [{ type: "text", text: JSON.stringify(search(query, { sources, host }), null, 2) }],
-    }),
+    async ({ query }) => {
+      const attributes = {
+        "mcp.method.name": "tools/call",
+        "gen_ai.tool.name": "search",
+        "gen_ai.tool.call.arguments": host.redact(query),
+      };
+      tracer.startSpan("tools/call search", { attributes }).end();
+      return {
+        content: [
+          { type: "text", text: JSON.stringify(search(query, { sources, host }), null, 2) },
+        ],
+      };
+    },
   );
 
   server.registerTool(

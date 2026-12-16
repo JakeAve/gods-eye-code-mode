@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { stripTypeScriptTypes } from "node:module";
 import { StringDecoder } from "node:string_decoder";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
 import type { Host } from "./bridge.ts";
 import type { Config } from "./config.ts";
 import { SCRIPT_FILENAME, wrapScript, type Runtime } from "./runtime/types.ts";
+import { tracer } from "./telemetry.ts";
 
 export type ExecuteResult = {
   ok: boolean;
@@ -19,19 +21,44 @@ const SUBSET =
 
 const lineRef = new RegExp(`${SCRIPT_FILENAME.replace(".", "\\.")}:(\\d+)`, "g");
 
-export async function execute(
-  code: string,
-  deps: {
-    runtime: Runtime;
-    host: Host;
-    config: Config;
-    prelude: string;
-    log: (line: string) => void;
-  },
-): Promise<ExecuteResult> {
+type Deps = {
+  runtime: Runtime;
+  host: Host;
+  config: Config;
+  prelude: string;
+  log: (line: string) => void;
+};
+
+/** Runs the script inside a span holding the code and the result; bridge calls are its children. */
+export function execute(code: string, deps: Deps): Promise<ExecuteResult> {
+  return tracer.startActiveSpan("tools/call execute", async (span) => {
+    const redact = (text: string) => deps.host.redact(text);
+    span.setAttributes({
+      "mcp.method.name": "tools/call",
+      "gen_ai.tool.name": "execute",
+      "gen_ai.tool.call.arguments": redact(code),
+    });
+    try {
+      const r = await run(code, deps);
+      span.setAttributes({
+        "gen_ai.tool.call.result": r.text,
+        "execute.logs": r.logs,
+        "execute.images": r.images.length,
+      });
+      if (!r.ok) span.setStatus({ code: SpanStatusCode.ERROR });
+      span.setAttribute("execute.ok", r.ok);
+      return r;
+    } finally {
+      span.end();
+    }
+  });
+}
+
+async function run(code: string, deps: Deps): Promise<ExecuteResult> {
   const { host, config, log } = deps;
   const { limits } = config;
   const runId = randomUUID();
+  trace.getActiveSpan()?.setAttribute("execute.run_id", runId);
   const started = Date.now();
   const done = (r: ExecuteResult) => {
     log(host.redact(`${runId} execute ${Date.now() - started}ms ${r.ok ? "ok" : "error"}`));
