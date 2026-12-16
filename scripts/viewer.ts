@@ -141,7 +141,7 @@ export function createViewer({
     );
     const timer = setTimeout(() => {
       child.kill();
-      finish({ status: "failed", error: "Stopped after 10 minutes" });
+      finish({ status: "failed", error: `Stopped after ${ASK_MS / 60_000} minutes` });
     }, ASK_MS);
     // On stdin, not argv: a prompt starting with "-" is not read as a flag.
     child.stdin.on("error", () => {}); // a child that never started; "error" below reports it
@@ -206,13 +206,14 @@ export function createViewer({
         ![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(req.headers.origin ?? "")
       )
         return void res.writeHead(403).end();
-      if (ask?.status === "running") return void res.writeHead(409).end();
       let prompt: unknown;
       try {
         prompt = JSON.parse(await readBody(req, MAX_PROMPT * 2)).prompt;
       } catch {}
       if (typeof prompt !== "string" || !prompt.trim() || prompt.length > MAX_PROMPT)
         return void res.writeHead(400).end();
+      // After the await above, so two requests sent together cannot both start.
+      if (ask?.status === "running") return void res.writeHead(409).end();
       startAsk(prompt.trim());
       return void res
         .writeHead(202, { "content-type": "application/json" })
