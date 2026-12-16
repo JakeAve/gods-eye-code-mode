@@ -11,7 +11,7 @@ import { execute } from "../src/execute.ts";
 import { buildPrelude } from "../src/prelude.ts";
 import { createQuickjsRuntime } from "../src/runtime/quickjs.ts";
 import type { Source } from "../src/sources/types.ts";
-import { fileExporter } from "../src/telemetry.ts";
+import { fileExporter, startRecorder } from "../src/telemetry.ts";
 
 const KEY = "secret-key-123";
 const fake: Source = {
@@ -29,7 +29,10 @@ test("execute span holds the script, bridge calls are children, keys are redacte
   const memory = new InMemorySpanExporter();
   const file = join(mkdtempSync(join(tmpdir(), "trace-")), "sub", "traces.jsonl");
   new NodeTracerProvider({
-    spanProcessors: [memory, fileExporter(file, () => {})].map((e) => new SimpleSpanProcessor(e)),
+    spanProcessors: [
+      startRecorder(file, () => {}),
+      ...[memory, fileExporter(file, () => {})].map((e) => new SimpleSpanProcessor(e)),
+    ],
   }).register();
 
   const config = configSchema.parse({});
@@ -51,6 +54,12 @@ test("execute span holds the script, bridge calls are children, keys are redacte
   expect(bridge!.parentSpanContext?.spanId).toBe(run!.spanContext().spanId);
   expect(run!.attributes["gen_ai.tool.call.arguments"]).toContain("fake.ping");
   const written = readFileSync(file, "utf8");
-  expect(written.trim().split("\n")).toHaveLength(2);
+  const [start, ...ended] = written
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  expect(start).toMatchObject({ name: "tools/call execute", start: true });
+  expect(start.attributes["gen_ai.tool.call.arguments"]).toContain("fake.ping");
+  expect(ended).toHaveLength(2);
   expect(written).not.toContain(KEY);
 });

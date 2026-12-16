@@ -45,11 +45,15 @@ The key file holds one `NAME=<your key>` line per key (`FIRMS_MAP_KEY`, `AISSTRE
 
 ## Traces
 
-The server records OpenTelemetry traces: one `tools/call execute` span per run, holding the script and its result, with a child span per source call (args, outcome, cache hit). Keys are redacted. Spans are appended as JSON lines to `~/.cache/gods-eye-code-mode/traces.jsonl` (`telemetry.file` in the config; `""` turns it off; the file is not rotated). They also go over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+The server records OpenTelemetry traces: one `tools/call execute` span per run, holding the script and its result, with a child span per source call (args, outcome, cache hit). Keys are redacted. A run also writes a `"start": true` line, holding the script, as soon as it begins. Spans are appended as JSON lines to `~/.cache/gods-eye-code-mode/traces.jsonl` (`telemetry.file` in the config; `""` turns it off; the file is not rotated). They also go over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+To watch runs in a browser (script, calls as they finish, result), start the viewer and open http://localhost:4545:
 
 ```bash
-tail -f ~/.cache/gods-eye-code-mode/traces.jsonl
+npm run viewer
 ```
+
+In Claude Code, `/watch-code <question>` does that and runs the question. The viewer listens on this machine only.
 
 ## Satellites overhead
 
