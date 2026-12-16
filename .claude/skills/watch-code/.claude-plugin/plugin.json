@@ -1,0 +1,5 @@
+{
+  "name": "watch-code",
+  "version": "0.1.0",
+  "description": "Streams the execute tool's script to the run viewer while Claude writes it"
+}

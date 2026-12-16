@@ -24,8 +24,8 @@ export type Call = {
 export type Run = {
   id: string;
   time: number;
-  /** `unfinished`: no end was recorded and none can still come. */
-  status: "running" | "ok" | "failed" | "unfinished";
+  /** `writing`: the model is still writing the script. `unfinished`: no end was recorded and none can still come. */
+  status: "writing" | "running" | "ok" | "failed" | "unfinished";
   ms: number;
   code: string;
   result: string;
@@ -34,7 +34,12 @@ export type Run = {
   calls: Call[];
 };
 
+/** The execute call's arguments as far as the model has written them (the watch-code mod's file). */
+export type Draft = { id: string; time: string; json: string; updated: number };
+
 const RUN = "tools/call execute";
+/** A draft not written to for this long was denied or cut off, and has no run to hand over to. */
+const DRAFT_IDLE_MS = 30_000;
 /** The config's largest wall clock; a run older than this has been killed. */
 const MAX_RUN_MS = 300_000;
 
@@ -51,8 +56,52 @@ export function parseLines(text: string): Line[] {
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** Newest first. A run is its start line, its end line or both. */
-export function toRuns(lines: Line[], now: number): Run[] {
+/**
+ * Newest first. A run is its start line, its end line or both. A draft is listed until a run
+ * starts after it: a run starts only once its arguments are complete, so that run is the draft's.
+ */
+export function toRuns(lines: Line[], now: number, draft?: Draft): Run[] {
+  const runs = toFinishedRuns(lines, now);
+  const time = draft ? Date.parse(draft.time) : NaN;
+  if (draft && now - draft.updated < DRAFT_IDLE_MS && !runs.some((r) => r.time >= time))
+    runs.unshift({
+      id: draft.id,
+      time,
+      status: "writing",
+      ms: Math.max(0, now - time),
+      code: partialCode(draft.json),
+      result: "",
+      logs: [],
+      images: 0,
+      calls: [],
+    });
+  return runs;
+}
+
+/** The `code` string of a cut-off `{"code": "...` JSON text, decoded as far as it goes. */
+export function partialCode(json: string): string {
+  const key = /"code"\s*:\s*"/.exec(json);
+  if (!key) return "";
+  const rest = json.slice(key.index + key[0].length);
+  let code = "";
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '"') break;
+    if (rest[i] !== "\\") {
+      code += rest[i];
+      continue;
+    }
+    const escape = rest.slice(i, i + (rest[i + 1] === "u" ? 6 : 2));
+    try {
+      code += JSON.parse(`"${escape}"`);
+    } catch {
+      break; // cut mid-escape; the next piece completes it
+    }
+    i += escape.length - 1;
+  }
+  return code;
+}
+
+function toFinishedRuns(lines: Line[], now: number): Run[] {
   const found = new Map<string, { start?: Line; end?: Line }>();
   const calls = new Map<string, Line[]>();
   for (const line of lines) {

@@ -12,7 +12,11 @@ export function size(text: string) {
 
 export const used = (run: Run) =>
   [...new Set(run.calls.map((c) => c.name.split(".")[0]))].join(", ") ||
-  (run.status === "running" ? "waiting for calls" : "no source calls");
+  (run.status === "writing"
+    ? "writing the script"
+    : run.status === "running"
+      ? "waiting for calls"
+      : "no source calls");
 
 export function pretty(text: string) {
   try {

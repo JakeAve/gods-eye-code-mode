@@ -16,6 +16,8 @@ export default defineConfig({
     exports: false,
   },
   lint: {
+    // The watch-code mod imports the Claude Code engine's types, which only the engine provides.
+    ignorePatterns: [".claude/skills/*/hooks/**"],
     options: {
       typeAware: true,
       typeCheck: true,
