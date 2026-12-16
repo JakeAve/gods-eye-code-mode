@@ -1,0 +1,48 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--text-base) / var(--leading-normal) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+::selection {
+  background: var(--color-select);
+}
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+pre {
+  margin: 0;
+  font: var(--text-sm) / var(--leading-normal) var(--font-mono);
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.muted {
+  color: var(--color-text-muted);
+}
+.bad {
+  color: var(--color-danger);
+}

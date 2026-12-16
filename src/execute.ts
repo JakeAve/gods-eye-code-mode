@@ -31,13 +31,13 @@ type Deps = {
 
 /** Runs the script inside a span holding the code and the result; bridge calls are its children. */
 export function execute(code: string, deps: Deps): Promise<ExecuteResult> {
-  return tracer.startActiveSpan("tools/call execute", async (span) => {
-    const redact = (text: string) => deps.host.redact(text);
-    span.setAttributes({
-      "mcp.method.name": "tools/call",
-      "gen_ai.tool.name": "execute",
-      "gen_ai.tool.call.arguments": redact(code),
-    });
+  // At creation, so the start record in the trace file already holds the script.
+  const attributes = {
+    "mcp.method.name": "tools/call",
+    "gen_ai.tool.name": "execute",
+    "gen_ai.tool.call.arguments": deps.host.redact(code),
+  };
+  return tracer.startActiveSpan("tools/call execute", { attributes }, async (span) => {
     try {
       const r = await run(code, deps);
       span.setAttributes({
