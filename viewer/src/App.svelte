@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import RunDetail from "./RunDetail.svelte";
-  import { parseLines, toRuns, type Draft, type Line } from "./runs.ts";
+  import { parseLines, toRuns, type Ask, type Draft, type Line } from "./runs.ts";
   import { clock, duration, used } from "./format.ts";
 
   // ponytail: keeps the last 5000 lines in the page and regroups them all on each update.
@@ -12,6 +12,9 @@
   let now = $state(Date.now());
   let picked = $state<string>();
   let connected = $state(true);
+  let ask = $state.raw<Ask | null>(null);
+  let prompt = $state("");
+  let refused = $state("");
 
   const runs = $derived(toRuns(lines, now, draft));
   // Follows the newest run until one is picked from the list.
@@ -43,6 +46,7 @@
         try {
           draft = JSON.parse(text) as Draft;
         } catch {}
+        ask = (await (await fetch("/ask")).json()) as Ask | null;
         connected = true;
       } catch {
         connected = false;
@@ -58,12 +62,59 @@
     };
   });
 
+  async function send(event: SubmitEvent) {
+    event.preventDefault();
+    refused = "";
+    const response = await fetch("/ask", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt }),
+    }).catch(() => undefined);
+    if (!response?.ok) {
+      refused =
+        response?.status === 409
+          ? "Another question is still running."
+          : "Could not start the question.";
+      return;
+    }
+    ask = (await response.json()) as Ask;
+    picked = undefined;
+  }
+
   function pick(id: string) {
     picked = id === runs[0]?.id ? undefined : id;
   }
 </script>
 
 <div class="app">
+  <section class="ask" aria-label="Ask Claude">
+    <form onsubmit={send}>
+      <label for="prompt" class="muted">Ask Claude</label>
+      <input
+        id="prompt"
+        bind:value={prompt}
+        maxlength="4000"
+        required
+        placeholder="Which satellites are over Salt Lake City right now?"
+      />
+      <button type="submit" disabled={ask?.status === "running"}>
+        {ask?.status === "running" ? "Running…" : "Ask"}
+      </button>
+    </form>
+    {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
+    {#if ask}
+      <div class="answer" role="status">
+        <p class="muted">{ask.prompt}</p>
+        {#if ask.status === "running"}
+          <p class="muted">Claude is working. Its script shows below as it is written.</p>
+        {:else if ask.status === "failed"}
+          <p class="bad">{ask.error}</p>
+        {:else}
+          <p class="text">{ask.answer}</p>
+        {/if}
+      </div>
+    {/if}
+  </section>
   <nav aria-label="Runs">
     <header>
       <h1>Runs</h1>
@@ -105,7 +156,49 @@
   .app {
     display: grid;
     grid-template-columns: var(--size-nav) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     height: 100vh;
+  }
+  .ask {
+    grid-column: 1 / -1;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+  form {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  form label {
+    font-size: var(--text-xs);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-2);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
+  }
+  form button {
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--color-accent);
+    color: var(--color-bg);
+  }
+  form button:disabled {
+    opacity: 0.6;
+  }
+  .answer {
+    max-height: var(--size-result);
+    overflow: auto;
+    margin-top: var(--space-2);
+  }
+  .answer p {
+    margin: var(--space-1) 0;
+  }
+  .text {
+    white-space: pre-wrap;
   }
   nav {
     border-right: var(--border-width) solid var(--color-border);
@@ -154,6 +247,7 @@
   @media (max-width: 45rem) {
     .app {
       grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
       height: auto;
     }
     nav {

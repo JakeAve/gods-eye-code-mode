@@ -1,11 +1,11 @@
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { createViewer, readFrom } from "../scripts/viewer.ts";
-import { parseLines, partialCode, splitLines, toRuns } from "../viewer/src/runs.ts";
+import { parseLines, partialCode, splitLines, toRuns, type Ask } from "../viewer/src/runs.ts";
 
 const at = (ms: number) => new Date(1_000_000 + ms).toISOString();
 const line = (spanId: string, extra: object) =>
@@ -110,5 +110,74 @@ test("answers only local Host headers and serves nothing outside the page", asyn
     expect(await status("/%2e%2e/secret.html", `localhost:${port}`)).toBe(404);
   } finally {
     server.close();
+  }
+});
+
+const FAKE_CLAUDE = `#!/usr/bin/env node
+let prompt = "";
+for await (const c of process.stdin) prompt += c;
+const out = (o) => console.log(JSON.stringify(o));
+const ev = (event) => out({ type: "stream_event", event });
+if (prompt === "fail") {
+  console.error("bad token " + process.env.CLAUDE_CODE_OAUTH_TOKEN);
+  process.exit(1);
+}
+ev({ type: "message_start" });
+ev({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "mcp__gods-eye-code-mode__execute", input: {} } });
+ev({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"code": "return 1' } });
+ev({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '"}' } });
+await new Promise((r) => setTimeout(r, 200));
+const env = process.env;
+out({ type: "result", is_error: false, result: JSON.stringify({ prompt, token: env.CLAUDE_CODE_OAUTH_TOKEN, apiKey: env.ANTHROPIC_API_KEY ?? null, args: process.argv.slice(2) }) });
+`;
+
+test("runs a question from this page only, streams its draft and passes Claude just the token", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "view-"));
+  const claude = join(dir, "claude");
+  writeFileSync(claude, FAKE_CLAUDE, { mode: 0o755 });
+  const before = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "sk-should-not-pass";
+  const server = createViewer({
+    traceFile: join(dir, "traces.jsonl"),
+    assets: join(dir, "assets"),
+    claude,
+    token: "tok-123",
+    cwd: dir,
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
+  const post = (prompt: string, headers: Record<string, string>) =>
+    fetch(`${base}/ask`, { method: "POST", headers, body: JSON.stringify({ prompt }) });
+  const own = { origin: `http://localhost:${port}`, "content-type": "application/json" };
+  const settled = async () => {
+    for (;;) {
+      const ask = (await (await fetch(`${base}/ask`)).json()) as Ask;
+      if (ask.status !== "running") return ask;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+  try {
+    expect((await post("hi", { ...own, origin: "http://evil.example" })).status).toBe(403);
+    expect((await post("hi", { ...own, "content-type": "text/plain" })).status).toBe(403);
+    expect((await post(" ", own)).status).toBe(400);
+    expect((await post("-hi", own)).status).toBe(202);
+    expect((await post("again", own)).status).toBe(409);
+    const ask = await settled();
+    expect(ask.status).toBe("done");
+    const seen = JSON.parse(ask.answer!);
+    expect(seen).toMatchObject({ prompt: "-hi", token: "tok-123", apiKey: null });
+    expect(seen.args).toContain("--strict-mcp-config");
+    expect(JSON.parse(readFileSync(join(dir, "draft.json"), "utf8"))).toMatchObject({
+      id: "toolu_1",
+      json: '{"code": "return 1"}',
+    });
+    expect((await post("fail", own)).status).toBe(202);
+    const failed = await settled();
+    expect(failed).toMatchObject({ status: "failed", error: "bad token [token]" });
+  } finally {
+    server.close();
+    if (before === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = before;
   }
 });

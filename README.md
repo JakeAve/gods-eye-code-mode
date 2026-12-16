@@ -23,13 +23,32 @@ FIRMS_MAP_KEY=your-key
 AISSTREAM_API_KEY=your-key
 ```
 
-| Variable                | What it enables                                                                                 |
-| ----------------------- | ----------------------------------------------------------------------------------------------- |
-| `FIRMS_MAP_KEY`         | Fire hotspots. [Get a NASA FIRMS key](https://firms.modaps.eosdis.nasa.gov/api/map_key/).       |
-| `AISSTREAM_API_KEY`     | Live ship positions. [Get an aisstream.io key](https://aisstream.io/).                          |
-| `PLANESPOTTERS_CONTACT` | Not a key: your email, sent only to Planespotters for aircraft photos (else Wikimedia Commons). |
+| Variable                  | What it enables                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------- |
+| `FIRMS_MAP_KEY`           | Fire hotspots. [Get a NASA FIRMS key](https://firms.modaps.eosdis.nasa.gov/api/map_key/).       |
+| `AISSTREAM_API_KEY`       | Live ship positions. [Get an aisstream.io key](https://aisstream.io/).                          |
+| `PLANESPOTTERS_CONTACT`   | Not a key: your email, sent only to Planespotters for aircraft photos (else Wikimedia Commons). |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Asking from the browser, below. From `claude setup-token`.                                      |
 
 DelDOT cameras also need `ffmpeg` on your `PATH`.
+
+## Ask from the browser
+
+The quickest way to research: type a question into a web page and watch the script get written, run, and answered. It needs [Claude Code](https://claude.com/claude-code) installed, but no Claude session open.
+
+1. Make a token (it uses your Claude subscription), and put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=...`:
+
+   ```bash
+   claude setup-token
+   ```
+
+2. Start the page and open http://localhost:4545:
+
+   ```bash
+   npm run viewer
+   ```
+
+Each question runs `claude -p` in this folder with only `search` and `execute` allowed, one at a time. The page reads only that one key from `.env` and passes Claude no other; it also drops any `ANTHROPIC_*` variable, which would bill an API key instead.
 
 ## Run it in Claude Code
 
@@ -39,7 +58,7 @@ Start Claude Code in this folder and approve the `gods-eye-code-mode` server fro
 /watch-code any fires or quakes near Los Angeles today?
 ```
 
-The script shows in a viewer at http://localhost:4545. The desktop app opens it for you; in a terminal, run `npm run viewer` and open that address.
+The script shows in the same page at http://localhost:4545. The desktop app opens it for you; in a terminal, run `npm run viewer` and open that address.
 
 ## Run it from another MCP client
 
