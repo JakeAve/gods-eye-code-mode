@@ -48,6 +48,9 @@ export function execute(code: string, deps: Deps): Promise<ExecuteResult> {
       if (!r.ok) span.setStatus({ code: SpanStatusCode.ERROR });
       span.setAttribute("execute.ok", r.ok);
       return r;
+    } catch (e) {
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      throw e;
     } finally {
       span.end();
     }

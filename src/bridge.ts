@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { context } from "@opentelemetry/api";
+import { context, SpanStatusCode } from "@opentelemetry/api";
 import { type Config, resolveSource } from "./config.ts";
 import type { Bridge } from "./runtime/types.ts";
 import type { BridgeResult, OpContext, RateLimit, Source } from "./sources/types.ts";
@@ -333,6 +333,7 @@ export function createHost(deps: {
       } catch (e) {
         const message = clip(e instanceof Error ? e.message : String(e));
         outcome = `error: ${message}`;
+        span.setStatus({ code: SpanStatusCode.ERROR, message });
         // Only the redacted message crosses: no cause, no host stack.
         const err = new Error(message);
         err.stack = message;
